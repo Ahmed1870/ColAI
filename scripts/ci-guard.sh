@@ -17,6 +17,26 @@ check "no destructive Room migration" 'fallbackToDestructiveMigration' app/src
 check "no silent debug signing fallback" 'findByName\("release"\) \?:' app/build.gradle.kts
 check "no Arena/ad gate" 'feature\.arena|feature\.ad\.|AdsterraAd|ArenaUnlock' app/src
 check "no plaintext PIN storage" 'getSessionPin|getAppLockPin\(\)|getMasterRecoveryKey\(\)' app/src/main
+check "no removed shared-container function refs" 'UsingSharedContainer|markSessionUsing|unmarkSession' app/src
+# duplicate consecutive annotations (annotation not repeatable compile errors)
+if python3 - <<'PYEOF'
+import os,re,sys
+bad=0
+for root,dirs,files in os.walk('app/src'):
+    dirs[:]=[d for d in dirs if d!='build']
+    for f in files:
+        if not f.endswith('.kt'): continue
+        p=os.path.join(root,f); prev=None
+        for i,l in enumerate(open(p,encoding='utf-8',errors='replace'),1):
+            s=l.strip()
+            if re.match(r'^@\w+(\(.*\))?$',s):
+                if s==prev: print(f'{p}:{i}: duplicate {s}'); bad=1
+                prev=s
+            elif s!='':
+                prev=None
+sys.exit(bad)
+PYEOF
+then echo "OK: no duplicate annotations"; else echo "::error::CI guard failed: duplicate annotations"; fail=1; fi
 # permissions allowlist
 perms=$(grep -oE 'android\.permission\.[A-Z_]+' app/src/main/AndroidManifest.xml | sort -u)
 echo "Permissions:"; echo "$perms"
