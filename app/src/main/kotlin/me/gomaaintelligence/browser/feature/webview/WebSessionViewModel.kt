@@ -1623,6 +1623,25 @@ class WebSessionViewModel(
     fun createTab() {
         val state = _uiState.value
         val service = state.currentService ?: state.allServices.firstOrNull() ?: return
+        openFreshTab(service, NEW_TAB_URL)
+    }
+
+    /**
+     * Home icon tap (Ahmed, 28 Dec 2026): every tap opens the service
+     * site in a brand-new isolated tab — fresh UUID/contextId, direct
+     * route — even when tabs for the same service already exist. It
+     * never switches to or reuses an existing tab/session. Returns the
+     * new tab id.
+     */
+    fun openServiceInNewTab(
+        service: me.gomaaintelligence.browser.core.model.AIService
+    ): String = openFreshTab(service, service.url)
+
+    private fun openFreshTab(
+        service: me.gomaaintelligence.browser.core.model.AIService,
+        startUrl: String
+    ): String {
+        val state = _uiState.value
         val plan = newTabPlan(
             existingNames = state.allTabs.map { it.accountName },
             existingCount = state.allTabs.size
@@ -1655,7 +1674,7 @@ class WebSessionViewModel(
                 currentSession = newTab,
                 geckoSession = null,
                 popupGeckoSession = null,
-                currentUrl = NEW_TAB_URL,
+                currentUrl = startUrl,
                 currentTitle = "",
                 canGoBack = false,
                 canGoForward = false,
@@ -1673,9 +1692,10 @@ class WebSessionViewModel(
         initializeJob = viewModelScope.launch(Dispatchers.IO) {
             sessionDao.insertSession(newTab)
             refreshTabs()
-            // overrideUrl forces a blank load and skips state restore.
-            activateSession(service, newTab, overrideUrl = NEW_TAB_URL)
+            // overrideUrl forces the start load and skips state restore.
+            activateSession(service, newTab, overrideUrl = startUrl)
         }
+        return newTab.id
     }
 
     /** Instant switch to any tab, whatever service it was born under. */
