@@ -59,10 +59,18 @@ object RouteGuardManager {
 
     private var registering = false
 
+    @Volatile
+    private var runtimeRef: GeckoRuntime? = null
+
+    @Volatile
+    private var lastRegisterAttemptMs: Long = 0L
+
     @Synchronized
     fun ensureRegistered(runtime: GeckoRuntime) {
+        runtimeRef = runtime
         if (extension != null || registering) return
         registering = true
+        lastRegisterAttemptMs = System.currentTimeMillis()
         try {
             runtime.webExtensionController.ensureBuiltIn(
                 "resource://android/assets/extensions/route-guard/",
@@ -92,6 +100,17 @@ object RouteGuardManager {
             _lastError.value = "Route Guard registration threw: ${e.message}"
             Log.e(TAG, "Route Guard registration threw; routed navigation stays blocked", e)
         }
+    }
+
+    /**
+     * Registration used to be attempted exactly once at runtime init; a
+     * single failure left the proxy dead for the whole process with no
+     * recovery. Callers on the navigation path retry (throttled) here.
+     */
+    fun retryRegistrationIfNeeded() {
+        if (_isReady.value || extension != null || registering) return
+        if (System.currentTimeMillis() - lastRegisterAttemptMs < 5_000) return
+        runtimeRef?.let { ensureRegistered(it) }
     }
 
     private fun attachBackgroundDelegate(ext: WebExtension) {
@@ -157,13 +176,28 @@ object RouteGuardManager {
             }
             "ack" -> {
                 val reply = json.optJSONObject("reply")
-                if (json.optString("inReplyTo") == "setIdentityRoute" &&
-                    reply?.optBoolean("ok") == true
-                ) {
-                    val identityId = reply.optString("identityId")
-                    val epoch = reply.optLong("epoch", -1)
-                    if (identityId.isNotBlank() && epoch >= 0) {
-                        _pushedEpochs.value = _pushedEpochs.value + (identityId to epoch)
+                when (json.optString("inReplyTo")) {
+                    "hello" -> {
+                        // The extension's own ready post can race the port
+                        // delegate attach; the hello ack is ordered proof
+                        // the port works both ways, so readiness must not
+                        // depend on the racy ready message alone.
+                        if (reply?.optBoolean("ok") == true) {
+                            _isReady.value = true
+                            _lastError.value = null
+                            Log.i(TAG, "Route Guard ready via hello ack")
+                        }
+                    }
+                    "setIdentityRoute" -> {
+                        val identityId = reply?.optString("identityId").orEmpty()
+                        val epoch = reply?.optLong("epoch", -1) ?: -1
+                        val acked = reply?.optBoolean("ok") == true ||
+                            (reply?.optString("error") == "stale-epoch" &&
+                                reply.optLong("currentEpoch", -2) == epoch)
+                        if (acked && identityId.isNotBlank() && epoch >= 0) {
+                            _pushedEpochs.value =
+                                _pushedEpochs.value + (identityId to epoch)
+                        }
                     }
                 }
             }
