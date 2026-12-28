@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="144dp" android:height="144dp"
+    android:viewportWidth="144" android:viewportHeight="144">
+    <!-- Muse AI: spark in a rounded tile -->
+    <path android:fillColor="#1B1B2F"
+        android:pathData="M28,8h88a20,20 0,0 1,20 20v88a20,20 0,0 1,-20 20H28a20,20 0,0 1,-20 -20V28a20,20 0,0 1,20 -20z"/>
+    <path android:fillColor="#8B7CFF"
+        android:pathData="M72,24 L82,58 L118,48 L90,72 L118,96 L82,86 L72,120 L62,86 L26,96 L54,72 L26,48 L62,58z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M72,56a16,16 0,1 0,0.1 0z"/>
+</vector>
