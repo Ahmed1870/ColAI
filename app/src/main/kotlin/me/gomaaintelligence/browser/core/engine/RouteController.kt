@@ -70,6 +70,9 @@ object RouteController {
     /** Identities currently registered, by id, with their live route. */
     private val registered = mutableMapOf<String, IdentityRoute>()
 
+    /** country -> last Tor start attempt; failed countries retry on backoff. */
+    private val lastTorAttemptMs = mutableMapOf<CountryCode, Long>()
+
     @Synchronized
     fun init(context: Context) {
         if (router != null) return
@@ -82,6 +85,7 @@ object RouteController {
             _fabricReady.value = true
             Log.i(TAG, "Routing fabric ready: router=${socks.boundPort} reject=${reject.boundPort}")
             observeTorPool()
+            observeGuardAcks()
         } catch (e: Exception) {
             // Fail closed: fabricReady stays false, navigation stays blocked,
             // and the reason is visible instead of silent direct browsing.
@@ -110,13 +114,52 @@ object RouteController {
                 for ((identityId, route) in waiting) {
                     if (route.kind != RouteKind.TOR) continue
                     val code = CountryCode.parseOrNull(route.country) ?: continue
-                    if (statuses[code]?.state is TorInstanceState.Ready) {
-                        val entry = router?.route(identityId)
-                        if (entry != null && !entry.healthy) {
-                            registerRoute(identityId, route)
-                            bumpRevision(identityId)
-                            checkExit(identityId, route)
+                    when (val state = statuses[code]?.state) {
+                        is TorInstanceState.Ready -> {
+                            val entry = router?.route(identityId)
+                            if (entry != null && !entry.healthy) {
+                                registerRoute(identityId, route)
+                                bumpRevision(identityId)
+                            }
                         }
+                        is TorInstanceState.Bootstrapping -> {
+                            _exitStatuses.value = _exitStatuses.value +
+                                (identityId to ExitStatus.Blocked(
+                                    "جارٍ تفعيل دولة الخروج عبر Tor: ${state.percent}%"
+                                ))
+                        }
+                        is TorInstanceState.Failed -> {
+                            _exitStatuses.value = _exitStatuses.value +
+                                (identityId to ExitStatus.Failed(
+                                    "فشل تفعيل Tor للدولة: ${state.reason}"
+                                ))
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Exit check runs only after the extension acked this exact epoch:
+     * checking earlier proved the router path while browser traffic was
+     * still blocked, so the badge could claim a country the tab was not
+     * actually using.
+     */
+    private fun observeGuardAcks() {
+        scope.launch {
+            RouteGuardManager.pushedEpochs.collect { pushed ->
+                val current = synchronized(registered) { registered.toMap() }
+                for ((identityId, route) in current) {
+                    if (pushed[identityId] != route.epoch) continue
+                    val entry = router?.route(identityId) ?: continue
+                    if (!entry.healthy || entry.epoch != route.epoch) continue
+                    val status = _exitStatuses.value[identityId]
+                    if (status == null || status is ExitStatus.Blocked ||
+                        status is ExitStatus.Unchecked
+                    ) {
+                        checkExit(identityId, route)
                     }
                 }
             }
@@ -146,7 +189,24 @@ object RouteController {
                 } else {
                     // Tor country not ready (or pool absent): fail closed.
                     // observeTorPool re-registers when it becomes Ready.
-                    code?.let { torPool?.ensureCountry(it); torPool?.markInUse(it, true) }
+                    // A failed country is NOT restarted on every prepare
+                    // (the gate polls): ensureCountry on a Failed instance
+                    // retries fresh, so unthrottled polling restarted Tor
+                    // several times a second forever. Backoff 30s; Ahmed's
+                    // explicit retry clears it via retryIdentity.
+                    if (code != null) {
+                        val state = torPool?.status(code)?.state
+                        val last = synchronized(lastTorAttemptMs) { lastTorAttemptMs[code] ?: 0L }
+                        val mayStart = state !is TorInstanceState.Failed ||
+                            System.currentTimeMillis() - last >= 30_000
+                        if (mayStart) {
+                            synchronized(lastTorAttemptMs) {
+                                lastTorAttemptMs[code] = System.currentTimeMillis()
+                            }
+                            torPool?.ensureCountry(code)
+                        }
+                        torPool?.markInUse(code, true)
+                    }
                     RouterUpstream.Dead to false
                 }
             }
@@ -162,8 +222,61 @@ object RouteController {
      * (see [navigationDecision]).
      */
     fun prepareIdentity(session: Session): Boolean {
+        RouteGuardManager.retryRegistrationIfNeeded()
         val route = IdentityRoute.fromSession(session)
         return registerRoute(session.id, route)
+    }
+
+    /** Ahmed's explicit retry: clear Tor backoff and re-prepare now. */
+    fun retryIdentity(session: Session) {
+        val route = IdentityRoute.fromSession(session)
+        if (route.kind == RouteKind.TOR) {
+            CountryCode.parseOrNull(route.country)?.let { code ->
+                synchronized(lastTorAttemptMs) { lastTorAttemptMs.remove(code) }
+                torPool?.ensureCountry(code)
+                torPool?.markInUse(code, true)
+            }
+        }
+        _exitStatuses.value = _exitStatuses.value + (session.id to ExitStatus.Checking)
+        prepareIdentity(session)
+    }
+
+    /**
+     * Specific Arabic reason this identity cannot navigate yet, naming the
+     * exact broken link: fabric, guard, tab binding, route ack, Tor state.
+     */
+    fun diagnoseAr(session: Session): String {
+        val route = IdentityRoute.fromSession(session)
+        if (route.kind == RouteKind.DIRECT) return "المسار مباشر"
+        if (!_fabricReady.value) return "جارٍ تشغيل محرك التوجيه المحلي"
+        if (!RouteGuardManager.isReady.value) {
+            val err = RouteGuardManager.lastError.value
+            return "جارٍ تفعيل حارس التوجيه" + (err?.let { " ($it)" } ?: "")
+        }
+        if (!RouteGuardManager.boundTabs.value.containsKey(session.id)) {
+            return "جارٍ ربط هذا التاب بالهوية"
+        }
+        if (RouteGuardManager.pushedEpochs.value[session.id] != route.epoch) {
+            return "جارٍ تأكيد مسار الدولة داخل المتصفح"
+        }
+        val entry = router?.route(session.id)
+        if (entry == null || !entry.healthy) {
+            return when (route.kind) {
+                RouteKind.TOR -> {
+                    val code = CountryCode.parseOrNull(route.country)
+                    when (val state = code?.let { torPool?.status(it)?.state }) {
+                        is TorInstanceState.Bootstrapping ->
+                            "جارٍ تفعيل دولة الخروج عبر Tor: ${state.percent}%"
+                        is TorInstanceState.Failed ->
+                            "فشل تفعيل Tor للدولة: ${state.reason}"
+                        else -> "جارٍ بدء مخرج الدولة عبر Tor"
+                    }
+                }
+                RouteKind.IMPORTED -> "المخرج المستورد لسه مش مفعّل"
+                RouteKind.DIRECT -> "المسار مباشر"
+            }
+        }
+        return "جارٍ تفعيل دولة الخروج"
     }
 
     private fun registerRoute(identityId: String, route: IdentityRoute): Boolean {
@@ -188,13 +301,24 @@ object RouteController {
             socksPassword = routerPassword
         )
         if (!healthy) {
-            _exitStatuses.value = _exitStatuses.value + (identityId to ExitStatus.Blocked(
-                when (route.kind) {
-                    RouteKind.TOR -> "مخرج الدولة لسه بيجهّز، التصفح متوقف لحد ما يجهز"
-                    RouteKind.IMPORTED -> "المخرج المستورد لسه مش مفعّل"
-                    RouteKind.DIRECT -> "المسار متوقف"
-                }
-            ))
+            val torState = if (route.kind == RouteKind.TOR) {
+                CountryCode.parseOrNull(route.country)?.let { torPool?.status(it)?.state }
+            } else null
+            _exitStatuses.value = _exitStatuses.value + (identityId to when (torState) {
+                is TorInstanceState.Failed -> ExitStatus.Failed(
+                    "فشل تفعيل Tor للدولة: ${torState.reason}"
+                )
+                is TorInstanceState.Bootstrapping -> ExitStatus.Blocked(
+                    "جارٍ تفعيل دولة الخروج عبر Tor: ${torState.percent}%"
+                )
+                else -> ExitStatus.Blocked(
+                    when (route.kind) {
+                        RouteKind.TOR -> "جارٍ بدء مخرج الدولة عبر Tor، التصفح متوقف لحد ما يجهز"
+                        RouteKind.IMPORTED -> "المخرج المستورد لسه مش مفعّل"
+                        RouteKind.DIRECT -> "المسار متوقف"
+                    }
+                )
+            })
         }
         return healthy
     }
@@ -239,8 +363,9 @@ object RouteController {
             routeEpoch = session.routeEpoch + 1
         )
         _exitStatuses.value = _exitStatuses.value + (updated.id to ExitStatus.Checking)
-        val healthy = prepareIdentity(updated)
-        if (healthy) checkExit(updated.id, IdentityRoute.fromSession(updated))
+        // Exit check fires from observeGuardAcks once the extension acks
+        // this epoch; checking before that proved only the router path.
+        prepareIdentity(updated)
         updated
     }
 
