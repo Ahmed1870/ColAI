@@ -895,6 +895,7 @@ class MainActivity : FragmentActivity() {
                                                     webSessionViewModel.switchRoute(kind, country)
                                                 },
                                                 addressText = webUiState.currentUrl,
+                                                onNavigate = webSessionViewModel::loadUrl,
                                                 onBack = webSessionViewModel::goBack,
                                                 onForward = webSessionViewModel::goForward,
                                                 onReload = webSessionViewModel::reload,
@@ -1031,12 +1032,74 @@ class MainActivity : FragmentActivity() {
                                             shape = RoundedCornerShape(16.dp),
                                             color = Color(0xFF7A1F1F)
                                         ) {
-                                            Text(
-                                                "التصفح متوقف لحد ما مخرج الهوية يجهز ويتأكد — مش هيعدي مباشر",
-                                                color = Color.White,
-                                                modifier = Modifier.padding(14.dp)
-                                            )
+                                            Column(Modifier.padding(14.dp)) {
+                                                Text(
+                                                    webUiState.routeBlockedReasonAr
+                                                        ?: "جارٍ تفعيل دولة الخروج — التصفح متوقف ومش هيعدي مباشر",
+                                                    color = Color.White
+                                                )
+                                                TextButton(
+                                                    onClick = webSessionViewModel::retryRoute
+                                                ) {
+                                                    Text("إعادة المحاولة", color = Color.White)
+                                                }
+                                            }
                                         }
+                                    }
+
+                                    webUiState.pageErrorAr?.let { errorAr ->
+                                        if (!webUiState.routeBlocked) {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .padding(bottom = 16.dp, start = 16.dp, end = 16.dp),
+                                                shape = RoundedCornerShape(16.dp),
+                                                color = Color(0xFF7A1F1F)
+                                            ) {
+                                                Column(Modifier.padding(14.dp)) {
+                                                    Text(errorAr, color = Color.White)
+                                                    Row {
+                                                        TextButton(
+                                                            onClick = webSessionViewModel::retryRoute
+                                                        ) {
+                                                            Text("إعادة المحاولة", color = Color.White)
+                                                        }
+                                                        TextButton(
+                                                            onClick = webSessionViewModel::dismissPageError
+                                                        ) {
+                                                            Text("إغلاق", color = Color.White)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    webUiState.externalLinkPrompt?.let { prompt ->
+                                        androidx.compose.material3.AlertDialog(
+                                            onDismissRequest =
+                                                webSessionViewModel::dismissExternalLinkPrompt,
+                                            title = { Text(prompt.labelAr) },
+                                            text = {
+                                                Text(
+                                                    "هذا الرابط لا يفتح داخل المتصفح. " +
+                                                        "لن يخرج من التطبيق إلا بضغطك «افتح خارجيًا».\n" +
+                                                        prompt.url
+                                                )
+                                            },
+                                            confirmButton = {
+                                                TextButton(
+                                                    onClick =
+                                                        webSessionViewModel::openExternalLinkExplicitly
+                                                ) { Text("افتح خارجيًا") }
+                                            },
+                                            dismissButton = {
+                                                TextButton(
+                                                    onClick =
+                                                        webSessionViewModel::dismissExternalLinkPrompt
+                                                ) { Text("إلغاء") }
+                                            }
+                                        )
                                     }
 
                                     if (webUiState.hasPendingSharedFiles) {
