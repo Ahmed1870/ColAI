@@ -76,6 +76,14 @@ abstract class StripGeckoWebAuthn : TransformAction<TransformParameters.None> {
     }
 }
 
+// Ahmed installs ONE file (28 Dec 2026): the default build produces a
+// single arm64-v8a APK — no ABI splits, no universal APK, so the CI
+// artifact contains exactly one installable file.
+// Multi-ABI distribution, only when explicitly requested:
+//   ./gradlew assembleDebug -Pmonzoma.multiAbi=true --no-daemon
+val multiAbi = providers.gradleProperty("monzoma.multiAbi")
+    .map { it.toBoolean() }.getOrElse(false)
+
 android {
     namespace = "me.gomaaintelligence.browser"
     compileSdk = 36
@@ -93,7 +101,11 @@ android {
         }
 
         ndk {
-            abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86_64"))
+            if (multiAbi) {
+                abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86_64"))
+            } else {
+                abiFilters.add("arm64-v8a")
+            }
         }
     }
 
@@ -213,10 +225,11 @@ android {
 
     splits {
         abi {
-            isEnable = true
+            // Default: splits OFF and universal OFF = one arm64 APK.
+            isEnable = multiAbi
             reset()
             include("armeabi-v7a", "arm64-v8a", "x86_64")
-            isUniversalApk = true
+            isUniversalApk = multiAbi
         }
     }
 
