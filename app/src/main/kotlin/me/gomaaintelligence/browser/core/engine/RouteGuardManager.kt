@@ -59,6 +59,21 @@ object RouteGuardManager {
 
     private var registering = false
 
+    /**
+     * Ahmed's simplification: direct is the product (his external VPN is
+     * the exit), so direct mode defaults ON and the extension passes
+     * requests untouched. Only explicit advanced routing turns it off;
+     * routed navigation then stays gated until routes are acked.
+     */
+    @Volatile
+    var directMode: Boolean = true
+        private set
+
+    fun setDirectMode(enabled: Boolean) {
+        directMode = enabled
+        send(JSONObject().put("type", "setDirectMode").put("enabled", enabled))
+    }
+
     @Volatile
     private var runtimeRef: GeckoRuntime? = null
 
@@ -133,6 +148,10 @@ object RouteGuardManager {
                     }
                 })
                 send(JSONObject().put("type", "hello").put("bootId", bootId))
+                send(
+                    JSONObject().put("type", "setDirectMode")
+                        .put("enabled", directMode)
+                )
             }
 
             override fun onMessage(
