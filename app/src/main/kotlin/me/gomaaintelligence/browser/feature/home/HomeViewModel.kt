@@ -132,7 +132,15 @@ class HomeViewModel(
                         ?: sessionDao.getSessionsForServiceList(service.id).firstOrNull()
                     if (defaultSession != null) {
                         val effectiveContextId = encryptedStorage.resolveEffectiveContextId(defaultSession)
-                        if (!pool.hasSession(defaultSession.id)) {
+                        // Preload must pass the same fail-closed route gate
+                        // as foreground navigation; otherwise a routed
+                        // identity could load before its exit is proven.
+                        me.gomaaintelligence.browser.core.engine.RouteController
+                            .prepareIdentity(defaultSession)
+                        val routeAllowed = me.gomaaintelligence.browser.core.engine
+                            .RouteController.navigationDecision(defaultSession) ==
+                            me.gomaaintelligence.browser.core.model.NavigationDecision.ALLOW
+                        if (routeAllowed && !pool.hasSession(defaultSession.id)) {
                             withContext(Dispatchers.Main) {
                                 pool.preloadSession(
                                     sessionId = defaultSession.id,
