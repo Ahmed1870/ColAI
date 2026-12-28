@@ -37,6 +37,57 @@ for root,dirs,files in os.walk('app/src'):
 sys.exit(bad)
 PYEOF
 then echo "OK: no duplicate annotations"; else echo "::error::CI guard failed: duplicate annotations"; fail=1; fi
+
+# --- no automatic external exit (Ahmed, 28 Dec 2026) ---
+# Every ACTION_VIEW must sit directly under an EXPLICIT-EXTERNAL-OK marker
+# documenting Ahmed's own tap (or a resolve-only query). Navigation code
+# must classify through LinkPolicy; the old per-service allowlist handoff
+# to Chrome must never return.
+if python3 - <<'PYEOF2'
+import os,sys
+bad=0
+for root,dirs,files in os.walk('app/src/main'):
+    dirs[:]=[d for d in dirs if d!='build']
+    for f in files:
+        if not f.endswith('.kt'): continue
+        path=os.path.join(root,f)
+        lines=open(path,encoding='utf-8',errors='replace').read().splitlines()
+        for i,l in enumerate(lines):
+            stripped=l.strip()
+            if stripped.startswith('//') or stripped.startswith('*'): continue
+            if 'ACTION_VIEW' in l or 'CustomTabsIntent' in l:
+                window='\n'.join(lines[max(0,i-2):i+1])
+                if 'EXPLICIT-EXTERNAL-OK' not in window:
+                    print(f'{path}:{i+1}: external view without explicit-tap marker: {l.strip()}')
+                    bad=1
+sys.exit(bad)
+PYEOF2
+then echo "OK: no automatic external exit"; else echo "::error::CI guard failed: automatic external exit"; fail=1; fi
+check "no per-service external handoff" 'shouldOpenInExternalBrowser|Handing off off-service' app/src/main
+if grep -q 'LinkPolicy.classify' app/src/main/kotlin/me/gomaaintelligence/browser/feature/webview/WebSessionViewModel.kt; then
+  echo "OK: navigation classified by LinkPolicy"
+else
+  echo "::error::CI guard failed: LinkPolicy not wired into navigation"; fail=1
+fi
+# --- proxy activation must not deadlock or fail silently ---
+if grep -q 'idempotent' app/src/main/assets/extensions/route-guard/background.js; then
+  echo "OK: route re-push idempotent ack"
+else
+  echo "::error::CI guard failed: route-guard idempotent ack missing"; fail=1
+fi
+if grep -q 'diagnoseAr' app/src/main/kotlin/me/gomaaintelligence/browser/core/engine/RouteController.kt; then
+  echo "OK: route diagnosis surfaced in Arabic"
+else
+  echo "::error::CI guard failed: diagnoseAr missing"; fail=1
+fi
+if command -v node >/dev/null 2>&1; then
+  if node --test scripts/route-guard.test.js >/dev/null 2>&1; then
+    echo "OK: route-guard extension tests"
+  else
+    echo "::error::CI guard failed: route-guard extension tests"; fail=1
+  fi
+fi
+
 # permissions allowlist
 perms=$(grep -oE 'android\.permission\.[A-Z_]+' app/src/main/AndroidManifest.xml | sort -u)
 echo "Permissions:"; echo "$perms"
