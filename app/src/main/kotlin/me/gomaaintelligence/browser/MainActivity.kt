@@ -114,7 +114,9 @@ import me.gomaaintelligence.browser.feature.webview.PendingSharedFilesBanner
 import me.gomaaintelligence.browser.feature.webview.ServiceBrandColors
 import me.gomaaintelligence.browser.feature.webview.ThemeColorAdapter
 import me.gomaaintelligence.browser.feature.webview.WebSessionViewModel
+import me.gomaaintelligence.browser.feature.tabs.NewTabPage
 import me.gomaaintelligence.browser.feature.tabs.TabBottomBar
+import me.gomaaintelligence.browser.feature.tabs.isNewTabUrl
 import me.gomaaintelligence.browser.feature.tabs.TabsOverview
 import me.gomaaintelligence.browser.util.DeepLinkResolver
 import me.gomaaintelligence.browser.util.DeepLinkTarget
@@ -914,6 +916,7 @@ class MainActivity : FragmentActivity() {
                                             )
                                         }
                                         TabBottomBar(
+                                            tabId = webUiState.currentSession?.id,
                                             addressText = webUiState.currentUrl,
                                             tabCount = webUiState.allTabs.size
                                                 .coerceAtLeast(1),
@@ -969,7 +972,11 @@ class MainActivity : FragmentActivity() {
                                         modifier = Modifier.fillMaxSize()
                                     )
 
-                                    val showWebVeil = webUiState.popupGeckoSession == null &&
+                                    val showNewTabPage = webUiState.popupGeckoSession == null &&
+                                        !showTabsOverview &&
+                                        isNewTabUrl(webUiState.currentUrl)
+                                    val showWebVeil = !showNewTabPage &&
+                                        webUiState.popupGeckoSession == null &&
                                         (!hasTransitionSettled || (!webUiState.isFirstPaintReady && !safetyTimeoutElapsed))
                                     val isLightCover = (webTopBg.red * 0.299f + webTopBg.green * 0.587f + webTopBg.blue * 0.114f) > 0.55f
                                     val indicatorColor = if (isLightCover) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
@@ -1013,6 +1020,15 @@ class MainActivity : FragmentActivity() {
                                                 )
                                             }
                                         }
+                                    }
+
+                                    if (showNewTabPage) {
+                                        NewTabPage(
+                                            tabName = webUiState.currentSession?.accountName
+                                                ?: "تاب جديد",
+                                            onNavigate = webSessionViewModel::loadUrl,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
                                     }
 
                                     if (webUiState.popupGeckoSession != null) {
