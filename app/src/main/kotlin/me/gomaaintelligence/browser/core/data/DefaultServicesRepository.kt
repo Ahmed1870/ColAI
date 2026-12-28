@@ -49,6 +49,8 @@ class DefaultServicesRepository(
         const val ID_PERPLEXITY = "perplexity"
         const val ID_META = "meta"
         const val ID_LUMO = "lumo"
+        const val ID_PROTON_MAIL = "protonmail"
+        const val ID_MUSE = "muse"
 
         fun getDefaultIconResource(serviceId: String): Int? {
             return when (serviceId.lowercase()) {
@@ -60,6 +62,8 @@ class DefaultServicesRepository(
                 ID_PERPLEXITY -> me.gomaaintelligence.browser.R.drawable.ic_service_perplexity
                 ID_META -> me.gomaaintelligence.browser.R.drawable.ic_service_meta
                 ID_LUMO -> me.gomaaintelligence.browser.R.drawable.ic_service_lumo
+                ID_PROTON_MAIL -> me.gomaaintelligence.browser.R.drawable.ic_service_protonmail
+                ID_MUSE -> me.gomaaintelligence.browser.R.drawable.ic_service_muse
                 else -> null
             }
         }
@@ -74,6 +78,8 @@ class DefaultServicesRepository(
                 ID_PERPLEXITY -> "https://www.perplexity.ai/favicon.ico"
                 ID_META -> "https://www.meta.ai/favicon.ico"
                 ID_LUMO -> "https://lumo.proton.me/favicon.ico"
+                ID_PROTON_MAIL -> "https://mail.proton.me/favicon.ico"
+                ID_MUSE -> "https://muse.ai/favicon.ico"
                 else -> null
             }
         }
@@ -154,6 +160,24 @@ class DefaultServicesRepository(
                     faviconUrl = "https://lumo.proton.me/favicon.ico",
                     iconPath = null,
                     sortOrder = 7,
+                    createdAt = now
+                ),
+                AIService(
+                    id = ID_PROTON_MAIL,
+                    name = "Proton Mail",
+                    url = "https://mail.proton.me",
+                    faviconUrl = "https://mail.proton.me/favicon.ico",
+                    iconPath = null,
+                    sortOrder = 8,
+                    createdAt = now
+                ),
+                AIService(
+                    id = ID_MUSE,
+                    name = "Muse AI",
+                    url = "https://muse.ai",
+                    faviconUrl = "https://muse.ai/favicon.ico",
+                    iconPath = null,
+                    sortOrder = 9,
                     createdAt = now
                 )
             )
