@@ -50,9 +50,21 @@ data class TabMeta(
 ) {
     val host: String get() = hostOf(url)
 
-    /** Card headline: page title, else host, else the tab's own name. */
-    fun displayTitle(tabName: String): String =
-        title.trim().ifBlank { host.ifBlank { tabName } }
+    /**
+     * Card headline: page title, else host, else the tab's own name.
+     * A stored "title" that is really a raw URL never shows as-is
+     * (Ahmed's screenshot: a full google.com/search?q=… on the card).
+     */
+    fun displayTitle(tabName: String): String {
+        val clean = title.trim()
+        return when {
+            clean.isBlank() -> host.ifBlank { tabName }
+            clean.startsWith("http://", ignoreCase = true) ||
+                clean.startsWith("https://", ignoreCase = true) ->
+                host.ifBlank { hostOf(clean).ifBlank { tabName } }
+            else -> clean
+        }
+    }
 }
 
 /** Host of an http/https URL without www., or "" when unparsable. */
@@ -89,6 +101,34 @@ fun autoTabName(existingNames: Collection<String>): String {
     var n = 1
     while ("تاب $n" in taken) n++
     return "تاب $n"
+}
+
+/**
+ * Meaningful auto names (Ahmed, 28 Dec 2026: no random «تاب 3»):
+ * a tab born from a home icon is named after its site («Claude»,
+ * then «Claude 2»…); a blank tab is «تاب جديد» («تاب جديد 2»…).
+ */
+fun serviceTabName(serviceName: String, existingNames: Collection<String>): String =
+    numberedName(serviceName.trim().ifBlank { "تاب جديد" }, existingNames)
+
+fun blankTabName(existingNames: Collection<String>): String =
+    numberedName("تاب جديد", existingNames)
+
+private fun numberedName(base: String, existingNames: Collection<String>): String {
+    val taken = existingNames.map { it.trim() }.toSet()
+    if (base !in taken) return base
+    var n = 2
+    while ("$base $n" in taken) n++
+    return "$base $n"
+}
+
+/** Arabic tab-count label for home cards: تاب واحد / تابان / ٣ تابات. */
+fun tabsCountLabel(count: Int): String = when {
+    count <= 0 -> ""
+    count == 1 -> "تاب واحد"
+    count == 2 -> "تابان"
+    count in 3..10 -> "$count تابات"
+    else -> "$count تابًا"
 }
 
 /**
