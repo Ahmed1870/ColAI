@@ -20,6 +20,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -57,6 +62,8 @@ fun IdentityBottomBar(
     modifier: Modifier = Modifier,
     addressText: String? = null,
     onAddressClick: (() -> Unit)? = null,
+    /** Address-bar submit: any site/search opens in this same identity. */
+    onNavigate: ((String) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
     onReload: (() -> Unit)? = null,
@@ -67,6 +74,8 @@ fun IdentityBottomBar(
     identityPhotoPath: String? = null
 ) {
     var showCountryPicker by remember { mutableStateOf(false) }
+    var editingAddress by remember { mutableStateOf(false) }
+    var addressDraft by remember { mutableStateOf("") }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Surface(
@@ -112,7 +121,8 @@ fun IdentityBottomBar(
                         }
                     }
 
-                    // Address pill (optional; coordinator owns editing).
+                    // Address pill: tap to type any site/search; it opens
+                    // inside this same identity, never externally.
                     Row(
                         modifier = Modifier
                             .weight(1f)
@@ -120,7 +130,12 @@ fun IdentityBottomBar(
                             .clip(RoundedCornerShape(50))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                             .then(
-                                if (onAddressClick != null) {
+                                if (onNavigate != null && !editingAddress) {
+                                    Modifier.clickable {
+                                        addressDraft = addressText.orEmpty()
+                                        editingAddress = true
+                                    }
+                                } else if (onAddressClick != null) {
                                     Modifier.clickable(onClick = onAddressClick)
                                 } else {
                                     Modifier
@@ -133,17 +148,41 @@ fun IdentityBottomBar(
                             },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = addressText ?: "ابحث أو اكتب عنوانًا",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (addressText != null) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (editingAddress && onNavigate != null) {
+                            BasicTextField(
+                                value = addressDraft,
+                                onValueChange = { addressDraft = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Uri,
+                                    imeAction = ImeAction.Go
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onGo = {
+                                        editingAddress = false
+                                        if (addressDraft.isNotBlank()) {
+                                            onNavigate(addressDraft.trim())
+                                        }
+                                    }
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            Text(
+                                text = addressText ?: "ابحث أو اكتب عنوانًا",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (addressText != null) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     if (onReload != null) {
