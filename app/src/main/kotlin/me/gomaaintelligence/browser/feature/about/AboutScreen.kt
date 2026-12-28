@@ -252,6 +252,7 @@ fun AboutScreen(
                         )
                     },
                     onClick = {
+                        // EXPLICIT-EXTERNAL-OK: Ahmed tapped the Source Code row.
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Ujwal223/ColAI"))
                         context.startActivity(intent)
                     },
