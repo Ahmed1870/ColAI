@@ -298,8 +298,6 @@ private fun WelcomePage() {
 }
 
 @Composable
-
-@Composable
 private fun PermissionsPage(
     isGranted: Boolean,
     onRequestPermission: () -> Unit
