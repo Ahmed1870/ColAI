@@ -88,6 +88,27 @@ if command -v node >/dev/null 2>&1; then
   fi
 fi
 
+# --- Chrome-like tabs, direct by default (Ahmed, 28 Dec 2026) ---
+# Proxy/country must never return to the product face: direct mode is the
+# extension default, the country bar renders only behind advanced routing,
+# and direct tabs are never navigation-gated.
+if grep -q 'let directMode = true' app/src/main/assets/extensions/route-guard/background.js; then
+  echo "OK: route guard direct by default"
+else
+  echo "::error::CI guard failed: route guard must default to direct"; fail=1
+fi
+if grep -q 'advancedRoutingEnabled' app/src/main/kotlin/me/gomaaintelligence/browser/MainActivity.kt; then
+  echo "OK: country bar behind advanced routing"
+else
+  echo "::error::CI guard failed: country bar not gated by advanced routing"; fail=1
+fi
+if grep -q 'tabNavigationBlocked' app/src/main/kotlin/me/gomaaintelligence/browser/feature/webview/WebSessionViewModel.kt; then
+  echo "OK: direct tabs never navigation-gated"
+else
+  echo "::error::CI guard failed: direct-tab gate bypass missing"; fail=1
+fi
+check "no country bar in tab bottom bar" 'CountryPicker|flagEmoji|دولة الخروج' app/src/main/kotlin/me/gomaaintelligence/browser/feature/tabs
+
 # permissions allowlist
 perms=$(grep -oE 'android\.permission\.[A-Z_]+' app/src/main/AndroidManifest.xml | sort -u)
 echo "Permissions:"; echo "$perms"
