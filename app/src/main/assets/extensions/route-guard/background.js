@@ -59,6 +59,13 @@ function createRouter(config) {
   );
 
   let bootId = null;
+  // Ahmed's simplification (28 Dec 2026): direct is the product, his
+  // external VPN is the exit. Direct mode is therefore the DEFAULT and
+  // requests pass untouched; the app only turns it off when advanced
+  // per-tab routing is explicitly enabled, and routed navigation stays
+  // gated app-side until routes are pushed+acked, so a routed tab can
+  // never leak through this default.
+  let directMode = true;
   let poisoned = false;
   let poisonReason = null;
   const identityRoutes = new Map(); // identityId -> {routeId, epoch, username, password}
@@ -133,6 +140,11 @@ function createRouter(config) {
         identityRoutes.set(identityId, { routeId, epoch, username, password: password || null });
         return { ok: true, identityId, epoch };
       }
+      case 'setDirectMode': {
+        directMode = msg.enabled !== false;
+        if (directMode) { poisoned = false; poisonReason = null; }
+        return { ok: true, directMode };
+      }
       case 'removeIdentityRoute': {
         identityRoutes.delete(msg.identityId);
         return { ok: true };
@@ -159,6 +171,7 @@ function createRouter(config) {
           bootId,
           poisoned,
           poisonReason,
+          directMode,
           identities: Array.from(identityRoutes.entries()).map(([id, r]) => ({
             identityId: id, routeId: r.routeId, epoch: r.epoch,
           })),
@@ -192,6 +205,7 @@ function createRouter(config) {
   // --- request path (synchronous; no awaits, no tabs.get per request) -----
 
   function handleProxyRequest(details) {
+    if (directMode) { stats.proxied += 1; return [{ type: 'direct' }]; }
     if (poisoned) return rejectArray('poisoned');
     const found = routeForTab(details && details.tabId);
     if (!found) return rejectArray('unknown-tab');
@@ -208,6 +222,7 @@ function createRouter(config) {
   }
 
   function handleBeforeRequest(details) {
+    if (directMode) return {};
     if (poisoned) { stats.cancelled += 1; return { cancel: true }; }
     if (!routeForTab(details && details.tabId)) {
       stats.cancelled += 1;
@@ -217,6 +232,7 @@ function createRouter(config) {
   }
 
   function handleProxyError(error) {
+    if (directMode) return { poisoned: false, poisonReason: null };
     poisoned = true;
     poisonReason = String((error && error.message) || error || 'proxy-error');
     return { poisoned, poisonReason };
@@ -232,6 +248,7 @@ function createRouter(config) {
     handleProxyError,
     routeForTab,
     isPoisoned: () => poisoned,
+    isDirectMode: () => directMode,
   };
 }
 
