@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -617,17 +618,13 @@ class MainActivity : FragmentActivity() {
                           Box(Modifier.fillMaxSize()) {
                             HomeScreen(
                                 viewModel = homeViewModel,
-                                onLaunchService = { service, session ->
-                                    val targetSessionId = session?.id ?: service.widgetSessionId
-                                    if (targetSessionId != null && storage.isSessionPinLocked(targetSessionId)) {
-                                        pendingSessionToUnlock = Pair(service, session)
-                                    } else {
-                                        webSessionViewModel.initialize(
-                                            serviceId = service.id,
-                                            sessionId = session?.id
-                                        )
-                                        currentScreen = AppScreen.Web(service.id, session?.id)
-                                    }
+                                onLaunchService = { service, _ ->
+                                    // Icon tap = brand-new isolated tab on the
+                                    // service site, every time (Ahmed, 28 Dec
+                                    // 2026). Existing tabs are never reused.
+                                    val newTabId =
+                                        webSessionViewModel.openServiceInNewTab(service)
+                                    currentScreen = AppScreen.Web(service.id, newTabId)
                                 },
                                 onOpenManageSessions = {
                                     currentScreen = AppScreen.SessionsManagement
@@ -667,7 +664,8 @@ class MainActivity : FragmentActivity() {
                                 },
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
-                                    .padding(start = 16.dp, bottom = 96.dp)
+                                    .navigationBarsPadding()
+                                    .padding(start = 16.dp, bottom = 104.dp)
                             ) { Text("التابات (${webUiState.allTabs.size})") }
                           }
                         }
