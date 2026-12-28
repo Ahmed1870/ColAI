@@ -56,6 +56,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -106,10 +108,16 @@ fun TabBottomBar(
     var editingAddress by remember(tabId) { mutableStateOf(false) }
     var addressDraft by remember(tabId) { mutableStateOf("") }
     val addressFocus = remember { FocusRequester() }
-    // USER-TAP-FOCUS-OK: editingAddress is set only by Ahmed tapping the
-    // address pill; keyboard must never appear on tab open/switch.
+    val keyboard = LocalSoftwareKeyboardController.current
+    // USER-TAP-KEYBOARD-OK: editingAddress is set only by Ahmed tapping
+    // the address pill, so focus + explicit keyboard show here is his
+    // tap, never tab open/switch/load.
     LaunchedEffect(editingAddress) {
-        if (editingAddress) addressFocus.requestFocus()
+        if (editingAddress) {
+            // USER-TAP-FOCUS-OK
+            addressFocus.requestFocus()
+            keyboard?.show()
+        }
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -626,6 +634,7 @@ fun NewTabPage(
     modifier: Modifier = Modifier
 ) {
     var query by remember(tabName) { mutableStateOf("") }
+    val keyboard = LocalSoftwareKeyboardController.current
     val shortcuts = listOf(
         "جوجل" to GOOGLE_URL,
         "ChatGPT" to "https://chatgpt.com/",
@@ -673,7 +682,12 @@ fun NewTabPage(
                             if (query.isNotBlank()) onNavigate(query.trim())
                         }
                     ),
-                    modifier = Modifier.fillMaxWidth()
+                    // USER-TAP-KEYBOARD-OK: this field is never
+                    // autofocused, so focus means Ahmed tapped it;
+                    // show the keyboard explicitly on that tap.
+                    modifier = Modifier.fillMaxWidth().onFocusChanged {
+                        if (it.isFocused) keyboard?.show()
+                    }
                 )
                 Spacer(Modifier.height(28.dp))
                 LazyVerticalGrid(
