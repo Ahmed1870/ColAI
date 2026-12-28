@@ -180,7 +180,7 @@ fun AIServiceCard(
         if (sessionCount > 0) {
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "$sessionCount ${if (sessionCount == 1) "session" else "sessions"}",
+                text = me.gomaaintelligence.browser.feature.tabs.tabsCountLabel(sessionCount),
                 style = androidx.compose.ui.text.TextStyle(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium
