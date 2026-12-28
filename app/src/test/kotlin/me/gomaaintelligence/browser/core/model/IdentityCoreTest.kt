@@ -38,7 +38,8 @@ class IdentityCoreTest {
         val visible = IdentityCatalog.visible(sessions)
         assertEquals(99, visible.size)
         assertEquals("id-50", visible.first().id) // pinned first
-        assertEquals(10, IdentityCatalog.visible(sessions, "Claude").size)
+        // 10 Claude identities minus archived id-60.
+        assertEquals(9, IdentityCatalog.visible(sessions, "Claude").size)
         assertEquals(49, IdentityCatalog.visible(sessions, "شغل").size)
         assertEquals(100, IdentityCatalog.visible(sessions, includeArchived = true).size)
         val groups = IdentityCatalog.grouped(sessions)
@@ -95,6 +96,17 @@ class IdentityCoreTest {
         assertEquals(
             NavigationDecision.BLOCK,
             RouteGate.decide(route, guardReady = true, tabBoundToIdentity = true, pushedEpoch = null)
+        )
+    }
+
+    @Test
+    fun directRouteIsChosenExitNotProxyFallback() {
+        // Direct identities open any site even while the guard warms up;
+        // routed identities above still block until fully proven.
+        val direct = IdentityRoute(RouteKind.DIRECT, null, epoch = 3)
+        assertEquals(
+            NavigationDecision.ALLOW,
+            RouteGate.decide(direct, guardReady = false, tabBoundToIdentity = false, pushedEpoch = null)
         )
     }
 
