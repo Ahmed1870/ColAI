@@ -42,6 +42,7 @@ object OpenLinksSetupPolicy {
         } else {
             val packageManager = context.packageManager
             DeepLinkResolver.SUPPORTED_LINK_HOSTS.all { host ->
+                // EXPLICIT-EXTERNAL-OK: resolveActivity query only, never launched.
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://$host"))
                     .addCategory(Intent.CATEGORY_BROWSABLE)
                 packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
