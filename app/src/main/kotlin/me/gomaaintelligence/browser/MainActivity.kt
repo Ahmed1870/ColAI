@@ -108,14 +108,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import me.gomaaintelligence.browser.feature.webview.CupertinoOAuthPopupOverlay
-import me.gomaaintelligence.browser.feature.webview.CupertinoSessionBottomBar
-import me.gomaaintelligence.browser.feature.webview.CupertinoWebViewTopBar
 import me.gomaaintelligence.browser.feature.webview.GeckoPromptDelegateRegistry
 import me.gomaaintelligence.browser.feature.webview.GeckoViewContainer
 import me.gomaaintelligence.browser.feature.webview.PendingSharedFilesBanner
 import me.gomaaintelligence.browser.feature.webview.ServiceBrandColors
 import me.gomaaintelligence.browser.feature.webview.ThemeColorAdapter
 import me.gomaaintelligence.browser.feature.webview.WebSessionViewModel
+import me.gomaaintelligence.browser.feature.tabs.TabBottomBar
+import me.gomaaintelligence.browser.feature.tabs.TabsOverview
 import me.gomaaintelligence.browser.util.DeepLinkResolver
 import me.gomaaintelligence.browser.util.DeepLinkTarget
 import kotlinx.coroutines.delay
@@ -404,6 +404,7 @@ class MainActivity : FragmentActivity() {
             }
 
             var currentScreen by remember { mutableStateOf<AppScreen>(initialScreen) }
+            var showTabsOverview by remember { mutableStateOf(false) }
             var onboardingFinishesToSetup by remember { mutableStateOf(!storage.isOnboardingCompleted()) }
             val webUiState by webSessionViewModel.uiState.collectAsState()
 
@@ -650,11 +651,22 @@ class MainActivity : FragmentActivity() {
                                 isDarkTheme = isDark
                             )
                             Button(
-                                onClick = { currentScreen = AppScreen.Identities },
+                                onClick = {
+                                    val recent = webUiState.allTabs.firstOrNull()
+                                    if (recent != null) {
+                                        webSessionViewModel.switchTab(recent)
+                                        currentScreen = AppScreen.Web(
+                                            recent.serviceId, recent.id
+                                        )
+                                    } else {
+                                        currentScreen = AppScreen.Identities
+                                    }
+                                    showTabsOverview = true
+                                },
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
                                     .padding(start = 16.dp, bottom = 96.dp)
-                            ) { Text("الهويات") }
+                            ) { Text("التابات (${webUiState.allTabs.size})") }
                           }
                         }
 
@@ -849,7 +861,9 @@ class MainActivity : FragmentActivity() {
 
                         is AppScreen.Web -> {
                             BackHandler {
-                                if (webSessionViewModel.uiState.value.canGoBack) {
+                                if (showTabsOverview) {
+                                    showTabsOverview = false
+                                } else if (webSessionViewModel.uiState.value.canGoBack) {
                                     webSessionViewModel.goBack()
                                 } else {
                                     currentScreen = AppScreen.Home
@@ -859,33 +873,23 @@ class MainActivity : FragmentActivity() {
                             Scaffold(
                                 modifier = Modifier.fillMaxSize(),
                                 containerColor = webBottomBg,
-                                topBar = {
-                                    if (webUiState.popupGeckoSession == null) {
-                                        CupertinoWebViewTopBar(
-                                            canGoBack = webUiState.canGoBack,
-                                            isLoading = webUiState.isLoading,
-                                            progress = webUiState.progress,
-                                            isDark = isDark,
-                                            activeBgColor = webTopBg,
-                                            activeTextColor = null,
-                                            serviceName = webUiState.currentService?.name ?: "ColAI",
-                                            onGoBack = webSessionViewModel::goBack,
-                                            onBackToHome = { currentScreen = AppScreen.Home },
-                                            onReload = {
-                                                if (webUiState.isLoading) webSessionViewModel.stop()
-                                                else webSessionViewModel.reload()
-                                            }
-                                        )
-                                    }
-                                },
                                 bottomBar = {
                                     if (webUiState.popupGeckoSession == null) {
-                                        val brandAccent = webUiState.currentService?.let {
-                                            me.gomaaintelligence.browser.feature.webview.ServiceBrandColors.getBrandColor(it.id)
-                                        }
                                       Column {
+                                        if (webUiState.isLoading &&
+                                            webUiState.progress in 0.01f..0.99f
+                                        ) {
+                                            androidx.compose.material3.LinearProgressIndicator(
+                                                progress = { webUiState.progress },
+                                                modifier = Modifier.fillMaxWidth().height(2.dp)
+                                            )
+                                        }
+                                        // Country/proxy bar is NOT the product face
+                                        // anymore: only behind advanced routing.
                                         val activeIdentity = webUiState.currentSession
-                                        if (activeIdentity != null) {
+                                        if (webUiState.advancedRoutingEnabled &&
+                                            activeIdentity != null
+                                        ) {
                                             val exitStatuses by RouteController.exitStatuses.collectAsState()
                                             IdentityBottomBar(
                                                 currentRoute = RouteChoice.fromSession(activeIdentity),
@@ -909,32 +913,29 @@ class MainActivity : FragmentActivity() {
                                                 identityPhotoPath = activeIdentity.avatarPhotoPath
                                             )
                                         }
-                                        CupertinoSessionBottomBar(
-                                            service = webUiState.currentService,
-                                            activeSession = webUiState.currentSession,
-                                            sessions = webUiState.availableSessions,
-                                            isDark = isDark,
-                                            activeBgColor = webBottomBg,
-                                            activePrimaryColor = brandAccent,
-                                            activeTextColor = null,
-                                            onSelectSession = { session ->
-                                                if (storage.isSessionPinLocked(session.id) && session.id != webUiState.currentSession?.id) {
-                                                    webUiState.currentService?.let { currentSvc ->
-                                                        pendingSessionToUnlock = Pair(currentSvc, session)
-                                                    }
+                                        TabBottomBar(
+                                            addressText = webUiState.currentUrl,
+                                            tabCount = webUiState.allTabs.size
+                                                .coerceAtLeast(1),
+                                            canGoBack = webUiState.canGoBack,
+                                            canGoForward = webUiState.canGoForward,
+                                            isLoading = webUiState.isLoading,
+                                            onBack = webSessionViewModel::goBack,
+                                            onForward = webSessionViewModel::goForward,
+                                            onReloadOrStop = {
+                                                if (webUiState.isLoading) {
+                                                    webSessionViewModel.stop()
                                                 } else {
-                                                    webSessionViewModel.switchSession(session)
+                                                    webSessionViewModel.reload()
                                                 }
                                             },
-                                            onAddSession = { name ->
-                                                webSessionViewModel.createSession(name)
+                                            onHome = webSessionViewModel::goHome,
+                                            onNavigate = webSessionViewModel::loadUrl,
+                                            onOpenTabs = {
+                                                webSessionViewModel.refreshTabs()
+                                                showTabsOverview = true
                                             },
-                                            onDeleteSession = { session ->
-                                                webSessionViewModel.deleteSession(session)
-                                            },
-                                            onClearSessionData = { session ->
-                                                webSessionViewModel.clearSessionData(session)
-                                            }
+                                            onNewTab = webSessionViewModel::createTab
                                         )
                                       }
                                     }
@@ -1099,6 +1100,44 @@ class MainActivity : FragmentActivity() {
                                                         webSessionViewModel::dismissExternalLinkPrompt
                                                 ) { Text("إلغاء") }
                                             }
+                                        )
+                                    }
+
+                                    if (showTabsOverview) {
+                                        TabsOverview(
+                                            tabs = webUiState.allTabs,
+                                            activeTabId = webUiState.currentSession?.id,
+                                            tabMeta = webUiState.tabMeta,
+                                            advancedRoutingEnabled =
+                                                webUiState.advancedRoutingEnabled,
+                                            onAdvancedRoutingChange =
+                                                webSessionViewModel::setAdvancedRoutingEnabled,
+                                            onSelectTab = { tab ->
+                                                if (storage.isSessionPinLocked(tab.id) &&
+                                                    tab.id != webUiState.currentSession?.id
+                                                ) {
+                                                    val svc = allServices.find {
+                                                        it.id == tab.serviceId
+                                                    }
+                                                    if (svc != null) {
+                                                        pendingSessionToUnlock = Pair(svc, tab)
+                                                    }
+                                                } else {
+                                                    webSessionViewModel.switchTab(tab)
+                                                }
+                                                showTabsOverview = false
+                                            },
+                                            onCloseTab = webSessionViewModel::closeTab,
+                                            onNewTab = {
+                                                webSessionViewModel.createTab()
+                                                showTabsOverview = false
+                                            },
+                                            onRenameTab = webSessionViewModel::renameTab,
+                                            onRecolorTab = webSessionViewModel::recolorTab,
+                                            onDeleteTabPermanently =
+                                                webSessionViewModel::deleteSession,
+                                            onDismiss = { showTabsOverview = false },
+                                            modifier = Modifier.fillMaxSize()
                                         )
                                     }
 
