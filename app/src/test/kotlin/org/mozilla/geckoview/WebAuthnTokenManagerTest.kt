@@ -1,6 +1,6 @@
 package org.mozilla.geckoview
 
-import com.ujwal.colai.feature.webview.GeckoPromptDelegate
+import me.gomaaintelligence.browser.feature.webview.GeckoPromptDelegate
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

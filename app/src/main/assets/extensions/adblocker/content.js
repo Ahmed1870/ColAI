@@ -1,4 +1,4 @@
-// ColAI Shield - Zero-Reflow Annoyance, Cookie & "Switch/Open in App" Suppressor
+// Monzoma Shield - Zero-Reflow Annoyance, Cookie & "Switch/Open in App" Suppressor
 (function() {
   'use strict';
 

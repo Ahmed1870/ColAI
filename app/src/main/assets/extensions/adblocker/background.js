@@ -1,4 +1,4 @@
-// ColAI Shield - Global DNT & Sec-GPC privacy header injector across all GeckoView containers
+// Monzoma Shield - Global DNT & Sec-GPC privacy header injector across all GeckoView containers
 (function() {
   'use strict';
 

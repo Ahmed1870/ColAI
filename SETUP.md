@@ -106,7 +106,7 @@ Run the local unit test suite:
 
 To run a specific test:
 ```bash
-./gradlew testDebugUnitTest --tests "com.ujwal.colai.core.deeplink.DeepLinkResolverTest"
+./gradlew testDebugUnitTest --tests "me.gomaaintelligence.browser.core.deeplink.DeepLinkResolverTest"
 ```
 
 ---
@@ -135,7 +135,7 @@ ColAI/
 │   ├── src/main/
 │   │   ├── AndroidManifest.xml
 │   │   ├── assets/              # App images and logos
-│   │   ├── kotlin/com/ujwal/colai/
+│   │   ├── kotlin/me/gomaaintelligence/browser/
 │   │   │   ├── core/            # Database (Room), Engine (GeckoView), Security (AES-256)
 │   │   │   ├── feature/         # Compose screens (Home, Web, Settings, About)
 │   │   │   └── util/            # Resolvers, haptics, helpers

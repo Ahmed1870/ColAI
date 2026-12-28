@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">متصفح منظومة</string>
+    <string name="identity_isolated">هوية معزولة</string>
+    <string name="country_direct">مباشر</string>
+    <string name="country_verifying">جارٍ التحقق من دولة الخروج</string>
+    <string name="country_verified">دولة الخروج موثّقة</string>
+    <string name="country_blocked">انقطع المخرج — التاب متوقفة ولا تسقط للمباشر</string>
+</resources>

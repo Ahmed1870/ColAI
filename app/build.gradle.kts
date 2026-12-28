@@ -77,15 +77,15 @@ abstract class StripGeckoWebAuthn : TransformAction<TransformParameters.None> {
 }
 
 android {
-    namespace = "com.ujwal.colai"
+    namespace = "me.gomaaintelligence.browser"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.ujwal.colai"
+        applicationId = "me.gomaaintelligence.browser"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "3.0.0"
+        versionCode = 1
+        versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -98,8 +98,8 @@ android {
     }
 
     androidResources {
-        // Keep English resources only, stripping all third-party localization bloat
-        localeFilters += listOf("en")
+        // Arabic RTL first; English fallback
+        localeFilters += listOf("ar", "en")
     }
 
     signingConfigs {
@@ -124,14 +124,14 @@ android {
                 ?: clean(findProperty("KEYSTORE_PASSWORD") as? String)
                 ?: clean(localProps.getProperty("KEYSTORE_PASSWORD"))
                 ?: clean(localProps.getProperty("keystore.password"))
-                ?: "android"
+                ?: null
 
             val kAlias = clean(System.getenv("KEY_ALIAS"))
                 ?: clean(System.getenv("ANDROID_KEY_ALIAS"))
                 ?: clean(findProperty("KEY_ALIAS") as? String)
                 ?: clean(localProps.getProperty("KEY_ALIAS"))
                 ?: clean(localProps.getProperty("key.alias"))
-                ?: "colai"
+                ?: null
 
             val kPassword = clean(System.getenv("KEY_PASSWORD"))
                 ?: clean(System.getenv("ANDROID_KEY_PASSWORD"))
@@ -140,11 +140,13 @@ android {
                 ?: clean(localProps.getProperty("key.password"))
                 ?: sPassword
 
-            create("release") {
-                storeFile = keystoreFile
-                storePassword = sPassword
-                keyAlias = kAlias
-                keyPassword = kPassword
+            if (sPassword != null && kAlias != null && kPassword != null) {
+                create("release") {
+                    storeFile = keystoreFile
+                    storePassword = sPassword
+                    keyAlias = kAlias
+                    keyPassword = kPassword
+                }
             }
         }
     }
@@ -157,7 +159,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
         debug {
             isMinifyEnabled = false
@@ -297,6 +299,9 @@ dependencies {
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
 
+    // Tor (C-tor libtor.so per country + GeoIP; see core/network/tor)
+    implementation(libs.tor.android)
+
     // Unit Testing
     testImplementation(libs.junit)
     testImplementation(libs.json)
@@ -326,4 +331,22 @@ configurations.all {
         force("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.0.21")
         force("org.jetbrains.kotlin:kotlin-stdlib-common:2.0.21")
     }
+}
+
+// Release builds must never silently fall back to the debug key: fail explicitly
+// when Ahmed's release keystore/credentials are absent.
+gradle.taskGraph.whenReady {
+    val wantsRelease = allTasks.any {
+        it.name.contains("Release") && (it.name.startsWith("assemble") || it.name.startsWith("bundle") || it.name.startsWith("package"))
+    }
+    if (wantsRelease && android.signingConfigs.findByName("release") == null) {
+        throw GradleException(
+            "Release signing is not configured: provide KEYSTORE_FILE + KEYSTORE_PASSWORD + KEY_ALIAS + KEY_PASSWORD. " +
+            "Refusing to sign a release build with the debug key."
+        )
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }

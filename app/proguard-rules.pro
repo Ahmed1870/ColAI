@@ -61,16 +61,16 @@
 # ------------------------------------------------------------------------------
 # ColAI Application Core, Models & Feature Providers
 # ------------------------------------------------------------------------------
--keep class com.ujwal.colai.ColAIApp { *; }
--keep class com.ujwal.colai.MainActivity { *; }
--keep class com.ujwal.colai.core.model.** { *; }
--keep class com.ujwal.colai.core.security.** { *; }
--keepclassmembers class com.ujwal.colai.core.security.** { *; }
--keep class com.ujwal.colai.core.database.entity.** { *; }
--keep class com.ujwal.colai.core.database.dao.** { *; }
--keep class com.ujwal.colai.feature.widget.** { *; }
--keep class com.ujwal.colai.ServiceWidgetProvider { *; }
--keep class com.ujwal.colai.ServiceWidgetMediumProvider { *; }
+-keep class me.gomaaintelligence.browser.ColAIApp { *; }
+-keep class me.gomaaintelligence.browser.MainActivity { *; }
+-keep class me.gomaaintelligence.browser.core.model.** { *; }
+-keep class me.gomaaintelligence.browser.core.security.** { *; }
+-keepclassmembers class me.gomaaintelligence.browser.core.security.** { *; }
+-keep class me.gomaaintelligence.browser.core.database.entity.** { *; }
+-keep class me.gomaaintelligence.browser.core.database.dao.** { *; }
+-keep class me.gomaaintelligence.browser.feature.widget.** { *; }
+-keep class me.gomaaintelligence.browser.ServiceWidgetProvider { *; }
+-keep class me.gomaaintelligence.browser.ServiceWidgetMediumProvider { *; }
 
 # Keep native methods across ColAI
 -keepclasseswithmembers class * {

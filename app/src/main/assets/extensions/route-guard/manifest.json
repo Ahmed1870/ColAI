@@ -1,0 +1,27 @@
+{
+  "background": {
+    "persistent": true,
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "route-guard@monzoma.local"
+    }
+  },
+  "description": "Per-tab fail-closed routing: proxy.onRequest + tabId->identity->route map owned by the app via native messaging. MV2 persistent background (MV3 unload has a documented DNS-leak window).",
+  "manifest_version": 2,
+  "name": "Monzoma Route Guard",
+  "permissions": [
+    "proxy",
+    "webRequest",
+    "webRequestBlocking",
+    "privacy",
+    "tabs",
+    "nativeMessaging",
+    "geckoViewAddons",
+    "<all_urls>"
+  ],
+  "version": "0.1.0"
+}

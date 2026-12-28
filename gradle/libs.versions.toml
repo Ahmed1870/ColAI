@@ -17,6 +17,12 @@ biometric = "1.1.0"
 fragment = "1.9.2"
 junit = "4.13.2"
 json = "20240303"
+# tor-android: 0.4.9.18.1 is the latest verified on Maven Central
+# (central.sonatype.com/artifact/info.guardianproject/tor-android/0.4.9.18.1).
+# The project README already names 0.4.9.18.2, but that version was not
+# verifiable on Maven Central on 2026-12-28 and settings.gradle.kts has no
+# Guardian Project repo, so the Central-verified version is pinned here.
+torAndroid = "0.4.9.18.1"
 
 [libraries]
 junit = { group = "junit", name = "junit", version.ref = "junit" }
@@ -45,6 +51,7 @@ androidx-biometric = { group = "androidx.biometric", name = "biometric", version
 androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragment" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdk" }
+tor-android = { group = "info.guardianproject", name = "tor-android", version.ref = "torAndroid" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

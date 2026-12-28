@@ -7,7 +7,7 @@
     return;
   }
 
-  const NATIVE_APP_ID = 'colai_theme';
+  const NATIVE_APP_ID = 'monzoma_theme';
   let port = null;
   let lastTopHex = null;
   let lastBottomHex = null;
@@ -202,7 +202,7 @@
       });
       port.onDisconnect.addListener(() => {
         port = null;
-        // If Kotlin never attached a colai_theme delegate (e.g. Arena Mode), stop probing
+        // If Kotlin never attached a monzoma_theme delegate (e.g. Identity Mode), stop probing
         disconnectedPermanently = true;
       });
 
