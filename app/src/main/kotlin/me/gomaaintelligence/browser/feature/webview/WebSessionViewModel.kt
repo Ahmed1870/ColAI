@@ -37,7 +37,8 @@ import me.gomaaintelligence.browser.core.engine.RouteController
 import me.gomaaintelligence.browser.core.model.NavigationDecision
 import me.gomaaintelligence.browser.core.model.RouteKind
 import me.gomaaintelligence.browser.core.engine.UserAgentGenerator
-import me.gomaaintelligence.browser.util.DeepLinkResolver
+import me.gomaaintelligence.browser.util.LinkDecision
+import me.gomaaintelligence.browser.util.LinkPolicy
 
 private const val TAG = "WebSessionViewModel"
 
@@ -231,7 +232,13 @@ data class WebUiState(
     val hasPendingSharedFiles: Boolean = false,
     val pendingSharedFileCount: Int = 0,
     /** True while the fail-closed route gate defers navigation. */
-    val routeBlocked: Boolean = false
+    val routeBlocked: Boolean = false,
+    /** Arabic, specific reason the route is not active yet (never silent). */
+    val routeBlockedReasonAr: String? = null,
+    /** Non-web link waiting for Ahmed's explicit «افتح خارجيًا» tap. */
+    val externalLinkPrompt: LinkDecision.AskExternal? = null,
+    /** Arabic in-app page failure with retry; never an external browser. */
+    val pageErrorAr: String? = null
 )
 
 /**
@@ -349,7 +356,7 @@ class WebSessionViewModel(
                 hasUserGesture: Boolean
             ) {
                 if (url.isNullOrBlank()) return
-                if (url.startsWith("http") && !shouldOpenInExternalBrowser(service, url)) {
+                if (LinkPolicy.isWebUrl(url)) {
                     sessionUrls[session.id] = url
                 }
                 if (target === activeGeckoSession) {
@@ -363,25 +370,39 @@ class WebSessionViewModel(
                 request: GeckoSession.NavigationDelegate.LoadRequest
             ): GeckoResult<AllowOrDeny> {
                 val uri = request.uri
-                if (DeepLinkResolver.isBlockedAppRedirectScheme(uri)) {
-                    Log.d(TAG, "Blocked native app redirect scheme: $uri")
-                    return GeckoResult.fromValue(AllowOrDeny.DENY)
-                }
-                if (shouldOpenInExternalBrowser(service, uri, request)) {
-                    if (target === activeGeckoSession) {
-                        Log.i(TAG, "Handing off off-service link for ${service.id} to Android: $uri")
-                        try {
-                            // Keep this implicit so Android can route verified provider App Links
-                            // to their native apps when installed; otherwise the user's browser handles it.
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                when (val decision = LinkPolicy.classify(uri)) {
+                    is LinkDecision.Internal -> {
+                        if (decision.url != uri) {
+                            // intent:// fallback / app-scheme web equivalent:
+                            // load the web page here, same identity/container.
+                            if (target === activeGeckoSession) {
+                                navigateWhenAllowed(session) { target.loadUri(decision.url) }
                             }
-                            getApplication<Application>().startActivity(intent)
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Failed to launch external browser for link $uri", e)
+                            return GeckoResult.fromValue(AllowOrDeny.DENY)
+                        }
+                        // Routed identity whose exit is not proven yet must
+                        // not leak through an in-page click either.
+                        if (LinkPolicy.isWebUrl(uri) &&
+                            RouteController.navigationDecision(session) != NavigationDecision.ALLOW
+                        ) {
+                            if (target === activeGeckoSession) {
+                                navigateWhenAllowed(session) { target.loadUri(uri) }
+                            }
+                            return GeckoResult.fromValue(AllowOrDeny.DENY)
                         }
                     }
-                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                    is LinkDecision.AskExternal -> {
+                        if (target === activeGeckoSession) {
+                            _uiState.update { it.copy(externalLinkPrompt = decision) }
+                        }
+                        return GeckoResult.fromValue(AllowOrDeny.DENY)
+                    }
+                    is LinkDecision.Blocked -> {
+                        if (target === activeGeckoSession) {
+                            _uiState.update { it.copy(pageErrorAr = decision.reasonAr) }
+                        }
+                        return GeckoResult.fromValue(AllowOrDeny.DENY)
+                    }
                 }
                 if (target === activeGeckoSession &&
                     request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT
@@ -444,7 +465,9 @@ class WebSessionViewModel(
                                     if (currentParentUrl.contains("/login") || currentParentUrl.contains("/signin") || currentParentUrl.contains("/auth")) {
                                         Log.i(TAG, "Parent session still on login page ($currentParentUrl), refreshing to apply cookies")
                                         if (activeGeckoSession === geckoSession) {
-                                            geckoSession.loadUri(service.url)
+                                            navigateWhenAllowed(session) {
+                                                geckoSession.loadUri(service.url)
+                                            }
                                         }
                                     }
                                 }
@@ -468,7 +491,24 @@ class WebSessionViewModel(
                                 targetSession: GeckoSession,
                                 request: GeckoSession.NavigationDelegate.LoadRequest
                             ): GeckoResult<AllowOrDeny> {
-                                return GeckoResult.fromValue(AllowOrDeny.ALLOW)
+                                return when (val d = LinkPolicy.classify(request.uri)) {
+                                    is LinkDecision.Internal -> {
+                                        if (d.url != request.uri) targetSession.loadUri(d.url)
+                                        if (d.url != request.uri) {
+                                            GeckoResult.fromValue(AllowOrDeny.DENY)
+                                        } else {
+                                            GeckoResult.fromValue(AllowOrDeny.ALLOW)
+                                        }
+                                    }
+                                    is LinkDecision.AskExternal -> {
+                                        _uiState.update { it.copy(externalLinkPrompt = d) }
+                                        GeckoResult.fromValue(AllowOrDeny.DENY)
+                                    }
+                                    is LinkDecision.Blocked -> {
+                                        _uiState.update { it.copy(pageErrorAr = d.reasonAr) }
+                                        GeckoResult.fromValue(AllowOrDeny.DENY)
+                                    }
+                                }
                             }
 
                             override fun onNewSession(
@@ -476,7 +516,13 @@ class WebSessionViewModel(
                                 subUri: String
                             ): GeckoResult<GeckoSession>? {
                                 Log.d(TAG, "OAuth popup requested sub-session: $subUri")
-                                targetSession.loadUri(subUri)
+                                when (val d = LinkPolicy.classify(subUri)) {
+                                    is LinkDecision.Internal -> targetSession.loadUri(d.url)
+                                    is LinkDecision.AskExternal ->
+                                        _uiState.update { it.copy(externalLinkPrompt = d) }
+                                    is LinkDecision.Blocked ->
+                                        _uiState.update { it.copy(pageErrorAr = d.reasonAr) }
+                                }
                                 return null
                             }
                         }
@@ -500,7 +546,9 @@ class WebSessionViewModel(
                                         Log.i(TAG, "OAuth popup completed login destination ($lastPopupUrl). Syncing to main view.")
                                         safeDismissPopup(false)
                                         if (activeGeckoSession === geckoSession) {
-                                            geckoSession.loadUri(service.url)
+                                            navigateWhenAllowed(session) {
+                                                geckoSession.loadUri(service.url)
+                                            }
                                         }
                                     }
                                 }
@@ -522,16 +570,16 @@ class WebSessionViewModel(
                 }
 
                 if (uri.isNotBlank() && uri != "about:blank") {
-                    if (shouldOpenInExternalBrowser(service, uri)) {
-                        try {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            getApplication<Application>().startActivity(intent)
-                        } catch (_: Exception) {}
-                        return null
+                    // target=_blank / window.open: same tab, same identity,
+                    // same container. Never an external browser.
+                    when (val d = LinkPolicy.classify(uri)) {
+                        is LinkDecision.Internal ->
+                            navigateWhenAllowed(session) { target.loadUri(d.url) }
+                        is LinkDecision.AskExternal ->
+                            _uiState.update { it.copy(externalLinkPrompt = d) }
+                        is LinkDecision.Blocked ->
+                            _uiState.update { it.copy(pageErrorAr = d.reasonAr) }
                     }
-                    target.loadUri(uri)
                 }
                 return null
             }
@@ -560,7 +608,7 @@ class WebSessionViewModel(
 
             override fun onCloseRequest(target: GeckoSession) {
                 Log.i(TAG, "GeckoSession onCloseRequest received (OAuth popup closed). Restoring main service UI.")
-                target.loadUri(service.url)
+                navigateWhenAllowed(session) { target.loadUri(service.url) }
             }
 
             override fun onKill(target: GeckoSession) {
@@ -592,7 +640,7 @@ class WebSessionViewModel(
 
         geckoSession.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(target: GeckoSession, url: String) {
-                if (url.startsWith("http") && !shouldOpenInExternalBrowser(service, url)) {
+                if (LinkPolicy.isWebUrl(url)) {
                     sessionUrls[session.id] = url
                 }
                 if (target === activeGeckoSession) {
@@ -609,7 +657,7 @@ class WebSessionViewModel(
             override fun onPageStop(target: GeckoSession, success: Boolean) {
                 if (target !== activeGeckoSession) return
                 val url = _uiState.value.currentUrl
-                if (success && url.startsWith("http") && !shouldOpenInExternalBrowser(service, url)) {
+                if (success && LinkPolicy.isWebUrl(url)) {
                     sessionUrls[session.id] = url
                     val storage = EncryptedStorage.getInstance(getApplication())
                 }
@@ -617,7 +665,9 @@ class WebSessionViewModel(
                     it.copy(
                         isLoading = false,
                         progress = 1.0f,
-                        isFirstPaintReady = if (success) true else it.isFirstPaintReady
+                        isFirstPaintReady = if (success) true else it.isFirstPaintReady,
+                        pageErrorAr = if (success) null else
+                            "الصفحة لم تفتح داخل الهوية. تحقق من الاتصال أو دولة الخروج ثم أعد المحاولة."
                     )
                 }
                 requestThemeProbe(session.id)
@@ -686,7 +736,7 @@ class WebSessionViewModel(
             sessionUrls.remove(session.id)
             activeGeckoSession = null
             val targetUrl = _uiState.value.currentUrl
-                .takeIf { it.startsWith("http") && !shouldOpenInExternalBrowser(service, it) }
+                .takeIf { LinkPolicy.isWebUrl(it) }
                 ?: service.url
             activateSession(service, session, overrideUrl = targetUrl)
         }
@@ -736,7 +786,9 @@ class WebSessionViewModel(
             }
             if (reloadParent) {
                 kotlinx.coroutines.delay(250)
-                activeGeckoSession?.reload()
+                _uiState.value.currentSession?.let { identity ->
+                    navigateWhenAllowed(identity) { activeGeckoSession?.reload() }
+                }
             }
         }
     }
@@ -924,7 +976,7 @@ class WebSessionViewModel(
             sessionPool.setActiveSession(session.id)
 
             val recordedUrl = sessionUrls[session.id]?.takeIf { url ->
-                url.startsWith("http") && !shouldOpenInExternalBrowser(service, url)
+                LinkPolicy.isWebUrl(url)
             }
             if (sessionUrls[session.id] != null && recordedUrl == null) {
                 sessionUrls.remove(session.id)
@@ -1069,31 +1121,92 @@ class WebSessionViewModel(
      * navigation is deferred (never sent direct) and retried as the fabric
      * becomes ready; the UI shows the blocked state meanwhile.
      */
+    private var routeWaitJob: kotlinx.coroutines.Job? = null
+
     private fun navigateWhenAllowed(session: Session, action: () -> Unit) {
         RouteController.prepareIdentity(session)
         if (RouteController.navigationDecision(session) == NavigationDecision.ALLOW) {
-            _uiState.update { it.copy(routeBlocked = false) }
+            _uiState.update { it.copy(routeBlocked = false, routeBlockedReasonAr = null) }
             action()
             return
         }
-        _uiState.update { it.copy(routeBlocked = true, isLoading = true) }
-        viewModelScope.launch(Dispatchers.Main) {
+        // Routed identity not proven yet: defer, never direct, and say
+        // exactly which link of the chain is missing, live.
+        _uiState.update {
+            it.copy(
+                routeBlocked = true,
+                isLoading = true,
+                routeBlockedReasonAr = RouteController.diagnoseAr(session)
+            )
+        }
+        routeWaitJob?.cancel()
+        routeWaitJob = viewModelScope.launch(Dispatchers.Main) {
             val deadline = System.currentTimeMillis() + 180_000
             while (System.currentTimeMillis() < deadline) {
-                // The active identity may have changed while waiting.
                 if (_uiState.value.currentSession?.id != session.id) return@launch
                 RouteController.prepareIdentity(session)
                 if (RouteController.navigationDecision(session) == NavigationDecision.ALLOW) {
-                    _uiState.update { it.copy(routeBlocked = false) }
+                    _uiState.update {
+                        it.copy(routeBlocked = false, routeBlockedReasonAr = null)
+                    }
                     action()
                     return@launch
                 }
-                kotlinx.coroutines.delay(250)
+                _uiState.update {
+                    it.copy(routeBlockedReasonAr = RouteController.diagnoseAr(session))
+                }
+                kotlinx.coroutines.delay(500)
             }
-            // Still blocked after the deadline: stay fail-closed and visible.
-            _uiState.update { it.copy(routeBlocked = true, isLoading = false) }
+            _uiState.update {
+                it.copy(
+                    routeBlocked = true,
+                    isLoading = false,
+                    routeBlockedReasonAr = RouteController.diagnoseAr(session) +
+                        " — اضغط «إعادة المحاولة»"
+                )
+            }
             Log.e(TAG, "Route gate still blocked for ${session.id}; navigation not sent direct")
         }
+    }
+
+    /** Ahmed's explicit retry: re-prepare the route and reload in place. */
+    fun retryRoute() {
+        val session = _uiState.value.currentSession ?: return
+        _uiState.update { it.copy(pageErrorAr = null) }
+        RouteController.retryIdentity(session)
+        val url = _uiState.value.currentUrl.takeIf { LinkPolicy.isWebUrl(it) }
+        navigateWhenAllowed(session) {
+            if (url != null) activeGeckoSession?.loadUri(url)
+            else activeGeckoSession?.reload()
+        }
+    }
+
+    fun dismissExternalLinkPrompt() {
+        _uiState.update { it.copy(externalLinkPrompt = null) }
+    }
+
+    /**
+     * The ONLY external handoff in the browser, reached solely from
+     * Ahmed's explicit «افتح خارجيًا» tap on the in-app prompt.
+     */
+    fun openExternalLinkExplicitly() {
+        val prompt = _uiState.value.externalLinkPrompt ?: return
+        _uiState.update { it.copy(externalLinkPrompt = null) }
+        try {
+            // EXPLICIT-EXTERNAL-OK: user tapped «افتح خارجيًا» in-app.
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(prompt.url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            getApplication<Application>().startActivity(intent)
+        } catch (e: Exception) {
+            _uiState.update {
+                it.copy(pageErrorAr = "لا يوجد تطبيق على الجهاز يفتح هذا الرابط")
+            }
+        }
+    }
+
+    fun dismissPageError() {
+        _uiState.update { it.copy(pageErrorAr = null) }
     }
 
     /**
@@ -1163,37 +1276,28 @@ class WebSessionViewModel(
             if (service != null && currentSession != null) {
                 sessionUrls.remove(currentSession.id)
                 val targetUrl = _uiState.value.currentUrl
-                    .takeIf { it.startsWith("http") && !shouldOpenInExternalBrowser(service, it) }
+                    .takeIf { LinkPolicy.isWebUrl(it) }
                     ?: service.url
                 activateSession(service, currentSession, overrideUrl = targetUrl)
             }
             return
         }
-        val currentUrl = _uiState.value.currentUrl
-        val recordedUrl = currentSession?.let { sessionUrls[it.id] }
-        val driftedOffService = service != null && (
-            (currentUrl.startsWith("http") && shouldOpenInExternalBrowser(service, currentUrl)) ||
-                (!recordedUrl.isNullOrBlank() && recordedUrl.startsWith("http") && shouldOpenInExternalBrowser(service, recordedUrl))
-            )
-        val identity = currentSession
-        if (identity == null) return
-        navigateWhenAllowed(identity) {
-            if (service != null && (recordedUrl.isNullOrBlank() || driftedOffService)) {
-                val targetUrl = currentUrl
-                    .takeIf { !driftedOffService && it.startsWith("http") }
-                    ?: service.url
-                session.loadUri(targetUrl)
-            } else {
-                session.reload()
-            }
-        }
+        val identity = currentSession ?: return
+        _uiState.update { it.copy(pageErrorAr = null) }
+        navigateWhenAllowed(identity) { session.reload() }
     }
 
     fun loadUrl(url: String) {
         val session = _uiState.value.currentSession ?: return
-        navigateWhenAllowed(session) {
-            activeGeckoSession?.loadUri(url)
-            _uiState.update { it.copy(currentUrl = url) }
+        when (val d = LinkPolicy.classify(LinkPolicy.normalizeAddress(url))) {
+            is LinkDecision.Internal -> navigateWhenAllowed(session) {
+                activeGeckoSession?.loadUri(d.url)
+                _uiState.update { it.copy(currentUrl = d.url, pageErrorAr = null) }
+            }
+            is LinkDecision.AskExternal ->
+                _uiState.update { it.copy(externalLinkPrompt = d) }
+            is LinkDecision.Blocked ->
+                _uiState.update { it.copy(pageErrorAr = d.reasonAr) }
         }
     }
 
@@ -1545,19 +1649,6 @@ class WebSessionViewModel(
 
     private fun isAuthOrSsoUrl(uri: Uri, host: String): Boolean {
         return ServiceNavigationPolicy.isAuthOrSsoUri(uri.toString(), host)
-    }
-
-    /**
-     * Determines whether [urlString] belongs to the current AI service domain or should open externally (Item 7).
-     * Prevents OAuth SSO and authentication redirects from escaping the GeckoView container.
-     */
-    private fun shouldOpenInExternalBrowser(
-        service: AIService,
-        urlString: String,
-        request: GeckoSession.NavigationDelegate.LoadRequest? = null
-    ): Boolean {
-        return ServiceNavigationPolicy.extractHost(urlString) != null &&
-            !ServiceNavigationPolicy.isAllowedInContainer(service, urlString)
     }
 
     override fun onCleared() {
