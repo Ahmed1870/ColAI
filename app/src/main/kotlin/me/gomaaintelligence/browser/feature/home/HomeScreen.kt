@@ -236,7 +236,7 @@ fun HomeScreen(
 
                 actions.add(
                     ActionSheetAction(
-                        title = "Refresh Favicon",
+                        title = "تحديث الأيقونة",
                         onClick = {
                             viewModel.refreshFavicon(service)
                         }
@@ -246,7 +246,7 @@ fun HomeScreen(
                 if (!isDefault) {
                     actions.add(
                         ActionSheetAction(
-                            title = "Delete Service",
+                            title = "حذف الخدمة",
                             isDestructive = true,
                             onClick = {
                                 viewModel.deleteService(service)
@@ -398,7 +398,7 @@ fun FloatingLiquidGlassNavBar(
                 ) {
                     Icon(
                         imageVector = if (isDark) Icons.Default.DarkMode else Icons.Default.LightMode,
-                        contentDescription = "Toggle Theme",
+                        contentDescription = "تبديل الإضاءة",
                         tint = if (isDark) Color(0xFFF5F5F7) else Color(0xFF18181B),
                         modifier = Modifier.size(22.dp)
                     )
@@ -441,7 +441,7 @@ fun FloatingLiquidGlassNavBar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "Add Service",
+                        contentDescription = "إضافة خدمة",
                         tint = Color.White,
                         modifier = Modifier.size(26.dp)
                     )
@@ -471,7 +471,7 @@ fun FloatingLiquidGlassNavBar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Settings,
-                        contentDescription = "Settings",
+                        contentDescription = "الإعدادات",
                         tint = if (isDark) Color(0xFFF5F5F7) else Color(0xFF18181B),
                         modifier = Modifier.size(22.dp)
                     )
