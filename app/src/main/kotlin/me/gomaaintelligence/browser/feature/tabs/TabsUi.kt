@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,6 +86,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun TabBottomBar(
+    tabId: String?,
     addressText: String,
     tabCount: Int,
     canGoBack: Boolean,
@@ -97,8 +101,16 @@ fun TabBottomBar(
     onNewTab: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var editingAddress by remember { mutableStateOf(false) }
-    var addressDraft by remember { mutableStateOf("") }
+    // Keyed by tab: switching tabs can never resurrect the previous
+    // tab's address editing state or its keyboard.
+    var editingAddress by remember(tabId) { mutableStateOf(false) }
+    var addressDraft by remember(tabId) { mutableStateOf("") }
+    val addressFocus = remember { FocusRequester() }
+    // USER-TAP-FOCUS-OK: editingAddress is set only by Ahmed tapping the
+    // address pill; keyboard must never appear on tab open/switch.
+    LaunchedEffect(editingAddress) {
+        if (editingAddress) addressFocus.requestFocus()
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Surface(
@@ -111,21 +123,21 @@ fun TabBottomBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                    .padding(horizontal = 2.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 IconButton(
                     onClick = onBack,
                     enabled = canGoBack,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
                 }
                 IconButton(
                     onClick = onForward,
                     enabled = canGoForward,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "تقدم")
                 }
@@ -147,7 +159,7 @@ fun TabBottomBar(
                         .padding(horizontal = 12.dp)
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "العنوان: ${addressText.ifBlank { "ابحث أو اكتب عنوانًا" }}"
+                            contentDescription = "العنوان: ${displayAddress(addressText).ifBlank { "ابحث أو اكتب عنوانًا" }}"
                         },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -171,13 +183,14 @@ fun TabBottomBar(
                                     }
                                 }
                             ),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).focusRequester(addressFocus)
                         )
                     } else {
                         Text(
-                            text = addressText.ifBlank { "ابحث أو اكتب عنوانًا" },
+                            text = displayAddress(addressText)
+                                .ifBlank { "ابحث أو اكتب عنوانًا" },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (addressText.isBlank()) {
+                            color = if (displayAddress(addressText).isBlank()) {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             } else {
                                 MaterialTheme.colorScheme.onSurface
@@ -199,7 +212,7 @@ fun TabBottomBar(
                     }
                 }
 
-                IconButton(onClick = onHome, modifier = Modifier.size(44.dp)) {
+                IconButton(onClick = onHome, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Filled.Home, contentDescription = "الرئيسية")
                 }
 
@@ -234,7 +247,7 @@ fun TabBottomBar(
                     }
                 }
 
-                IconButton(onClick = onNewTab, modifier = Modifier.size(44.dp)) {
+                IconButton(onClick = onNewTab, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Filled.Add, contentDescription = "تاب جديد")
                 }
             }
@@ -598,4 +611,106 @@ private fun ColorDot(hex: String, onClick: () -> Unit) {
                 contentDescription = "اختيار لون $hex"
             }
     )
+}
+
+
+/**
+ * Native new-tab page: Google search + shortcuts over a genuinely blank,
+ * isolated tab. The search field is never autofocused; the keyboard
+ * appears only when Ahmed taps it himself.
+ */
+@Composable
+fun NewTabPage(
+    tabName: String,
+    onNavigate: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var query by remember(tabName) { mutableStateOf("") }
+    val shortcuts = listOf(
+        "جوجل" to GOOGLE_URL,
+        "ChatGPT" to "https://chatgpt.com/",
+        "Claude" to "https://claude.ai/",
+        "Gemini" to "https://gemini.google.com/",
+        "يوتيوب" to "https://www.youtube.com/",
+        "فيسبوك" to "https://www.facebook.com/"
+    )
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(Modifier.height(48.dp))
+                Text(
+                    text = "تاب جديد",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "$tabName — معزول تمامًا عن بقية التابات",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(28.dp))
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("ابحث في جوجل أو اكتب عنوان موقع") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Search
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            if (query.isNotBlank()) onNavigate(query.trim())
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(28.dp))
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                ) {
+                    items(shortcuts) { (label, url) ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .heightIn(min = 72.dp)
+                                .clickable { onNavigate(url) }
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "فتح $label في هذا التاب"
+                                }
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
