@@ -145,10 +145,12 @@ private fun createGeckoView(
     coverUntilFirstPaint: Boolean
 ): GeckoView {
     return GeckoView(context).apply {
-        // Focusable for hardware keys, but never grab touch focus on
-        // attach/switch: that resurrects the page input + keyboard.
+        // Touch-focusable so Ahmed tapping a web text field focuses it
+        // and Gecko raises the keyboard. Auto-show is prevented by
+        // clearFocus()+hideKeyboard() on every attach/release below and
+        // by never requesting focus programmatically.
         isFocusable = true
-        isFocusableInTouchMode = false
+        isFocusableInTouchMode = true
         setAutofillEnabled(true)
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
         // Preserve GeckoView.init()'s non-matching StateListDrawable so FrameLayout never draws
