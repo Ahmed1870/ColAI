@@ -6,7 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Verifies cross-service SessionState rejection and container URL isolation rules.
+ * Ahmed's browser (28 Dec 2026): a tab may open ANY site, so its saved
+ * history is valid whatever hosts it visited; isolation is the tab's own
+ * contextId. Only blank/URL-less state is rejected.
  */
 class ServiceNavigationPolicyTest {
 
@@ -16,17 +18,21 @@ class ServiceNavigationPolicyTest {
     private val meta = AIService(id = "meta", name = "Meta AI", url = "https://www.meta.ai/", faviconUrl = "https://www.meta.ai/favicon.ico")
 
     @Test
-    fun testRejectsCrossServicePoisonedSessionState() {
+    fun testAnySiteStateIsValidInAnyTab() {
         val chatgptState = """{"entries":[{"uri":"https://chatgpt.com/c/123","title":"ChatGPT"}]}"""
         val perplexityState = """{"entries":[{"uri":"https://www.perplexity.ai/search/foo","title":"Perplexity"}]}"""
 
-        // ChatGPT state is valid for ChatGPT, never for Claude
+        // A tab born under Claude that visited ChatGPT keeps its place
+        // after restart; same for Meta AI visiting Perplexity.
         assertTrue(ServiceNavigationPolicy.isSessionStateValidForService(chatgpt, chatgptState))
-        assertFalse(ServiceNavigationPolicy.isSessionStateValidForService(claude, chatgptState))
-
-        // Perplexity state is valid for Perplexity, never for Meta AI
+        assertTrue(ServiceNavigationPolicy.isSessionStateValidForService(claude, chatgptState))
         assertTrue(ServiceNavigationPolicy.isSessionStateValidForService(perplexity, perplexityState))
-        assertFalse(ServiceNavigationPolicy.isSessionStateValidForService(meta, perplexityState))
+        assertTrue(ServiceNavigationPolicy.isSessionStateValidForService(meta, perplexityState))
+
+        // Blank or URL-less state is still rejected.
+        assertFalse(ServiceNavigationPolicy.isSessionStateValidForService(claude, null))
+        assertFalse(ServiceNavigationPolicy.isSessionStateValidForService(claude, ""))
+        assertFalse(ServiceNavigationPolicy.isSessionStateValidForService(claude, "{}"))
     }
 
     @Test
