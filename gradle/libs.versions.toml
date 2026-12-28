@@ -1,5 +1,10 @@
 [versions]
-agp = "8.8.2"
+# AGP 8.10.1: Kotlin 2.2 class files require R8/D8 8.10.21
+# (developer.android.com/build/kotlin-support); AGP 8.8.2's bundled R8
+# failed mergeExtDexDebug on tor-android's Kotlin 2.2 metadata (CI run
+# 52200229397). AGP 8.10 needs Gradle 8.11.1+ (project: 8.12) and JDK 17+
+# (CI: 21). Kotlin 2.2.0-2.2.10 is tested with AGP up to 8.10.0.
+agp = "8.10.1"
 # Kotlin 2.2.10: tor-android 0.4.9.18.1 ships Kotlin 2.2.0 metadata and a
 # kotlin-stdlib 2.2.10 dependency, unreadable by the old 2.0.21 compiler
 # (CI run 52194000803, kspDebugKotlin). 2.2.0-2.2.10 is tested with
