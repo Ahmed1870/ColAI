@@ -175,15 +175,16 @@ fun HomeScreen(
                         key = { it.id }
                     ) { service ->
                         val sessions = uiState.sessionsMap[service.id] ?: emptyList()
-                        val activeSession = sessions.find { it.isDefault } ?: sessions.firstOrNull()
 
                         AIServiceCard(
                             service = service,
                             sessionCount = sessions.size,
                             isDark = isDarkTheme,
                             onTap = {
-                                viewModel.selectService(service, activeSession)
-                                onLaunchService(service, activeSession)
+                                // Every icon tap opens the service site in a
+                                // brand-new isolated tab (Ahmed, 28 Dec 2026);
+                                // never switch to an existing tab/session.
+                                onLaunchService(service, null)
                             },
                             onLongPress = {
                                 selectedServiceForOptions = service
@@ -226,7 +227,9 @@ fun HomeScreen(
                     DefaultServicesRepository.ID_GEMINI,
                     DefaultServicesRepository.ID_PERPLEXITY,
                     DefaultServicesRepository.ID_META,
-                    DefaultServicesRepository.ID_LUMO
+                    DefaultServicesRepository.ID_LUMO,
+                    DefaultServicesRepository.ID_PROTON_MAIL,
+                    DefaultServicesRepository.ID_MUSE
                 )
 
                 val actions = mutableListOf<ActionSheetAction>()
