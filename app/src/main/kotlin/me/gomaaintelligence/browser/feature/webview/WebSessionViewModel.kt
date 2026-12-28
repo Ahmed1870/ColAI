@@ -41,7 +41,10 @@ import me.gomaaintelligence.browser.util.LinkDecision
 import me.gomaaintelligence.browser.util.LinkPolicy
 import me.gomaaintelligence.browser.core.engine.RouteGuardManager
 import me.gomaaintelligence.browser.feature.tabs.KEY_ADVANCED_ROUTING
+import me.gomaaintelligence.browser.feature.tabs.GOOGLE_URL
 import me.gomaaintelligence.browser.feature.tabs.NEW_TAB_URL
+import me.gomaaintelligence.browser.feature.tabs.isNewTabUrl
+import me.gomaaintelligence.browser.feature.tabs.newTabPlan
 import me.gomaaintelligence.browser.feature.tabs.TabMeta
 import me.gomaaintelligence.browser.feature.tabs.TabPalette
 import me.gomaaintelligence.browser.feature.tabs.autoTabName
@@ -620,8 +623,8 @@ class WebSessionViewModel(
             }
 
             override fun onCloseRequest(target: GeckoSession) {
-                Log.i(TAG, "GeckoSession onCloseRequest received (OAuth popup closed). Restoring main service UI.")
-                navigateWhenAllowed(session) { target.loadUri(service.url) }
+                Log.i(TAG, "GeckoSession onCloseRequest received; landing on blank start page.")
+                navigateWhenAllowed(session) { target.loadUri(NEW_TAB_URL) }
             }
 
             override fun onKill(target: GeckoSession) {
@@ -973,7 +976,14 @@ class WebSessionViewModel(
                 sessionPool.attachDeathWatcher(prior)
             }
 
-            val initialUrl = overrideUrl ?: service.url
+            val recordedUrl = (sessionUrls[session.id]
+                ?: EncryptedStorage.getInstance(getApplication())
+                    .getString(tabUrlKey(session.id)))
+                ?.takeIf { url -> LinkPolicy.isWebUrl(url) }
+            // A tab with no recorded page is a blank new tab. It must
+            // NEVER fall back to the birth service root (that made a new
+            // tab reopen ChatGPT, the current tab's service).
+            val initialUrl = overrideUrl ?: recordedUrl ?: NEW_TAB_URL
             val geckoSession = sessionPool.getOrCreateSession(
                 sessionId = session.id,
                 contextId = effectiveContextId,
@@ -992,10 +1002,6 @@ class WebSessionViewModel(
             activeGeckoSession = geckoSession
             sessionPool.setActiveSession(session.id)
 
-            val recordedUrl = (sessionUrls[session.id]
-                ?: EncryptedStorage.getInstance(getApplication())
-                    .getString(tabUrlKey(session.id)))
-                ?.takeIf { url -> LinkPolicy.isWebUrl(url) }
             if (sessionUrls[session.id] != null && recordedUrl == null) {
                 sessionUrls.remove(session.id)
             }
@@ -1004,7 +1010,7 @@ class WebSessionViewModel(
                     currentService = service,
                     currentSession = session,
                     availableSessions = sessions,
-                    currentUrl = overrideUrl ?: recordedUrl ?: initialUrl,
+                    currentUrl = overrideUrl ?: recordedUrl ?: NEW_TAB_URL,
                     activeThemeColor = it.activeThemeColor,
                     topBackgroundColor = sessionTopBgColors[session.id],
                     bottomBackgroundColor = sessionBottomBgColors[session.id],
@@ -1029,9 +1035,10 @@ class WebSessionViewModel(
                         geckoSession.loadUri(initialUrl)
                     }
                 } else {
-                    // Reload service root if pooled session is blank or had drifted to another service URL
-                    if (recordedUrl.isNullOrBlank() || recordedUrl == "about:blank") {
-                        geckoSession.loadUri(initialUrl)
+                    // Blank pooled tab stays blank (native start page);
+                    // never reload a service root into it.
+                    if (recordedUrl.isNullOrBlank()) {
+                        geckoSession.loadUri(NEW_TAB_URL)
                     }
                     triggerPendingActions(geckoSession)
                 }
@@ -1331,7 +1338,14 @@ class WebSessionViewModel(
         }
         val identity = currentSession ?: return
         _uiState.update { it.copy(pageErrorAr = null) }
-        navigateWhenAllowed(identity) { session.reload() }
+        if (isNewTabUrl(_uiState.value.currentUrl)) {
+            navigateWhenAllowed(identity) {
+                session.loadUri(GOOGLE_URL)
+                _uiState.update { it.copy(currentUrl = GOOGLE_URL) }
+            }
+        } else {
+            navigateWhenAllowed(identity) { session.reload() }
+        }
     }
 
     fun loadUrl(url: String) {
@@ -1387,7 +1401,6 @@ class WebSessionViewModel(
                             );
                             if (input) {
                                 clearInterval(interval);
-                                input.focus();
                                 if (input.tagName.toLowerCase() === 'textarea' || input.tagName.toLowerCase() === 'input') {
                                     input.value = (input.value ? input.value + '\n' : '') + textToInsert;
                                     input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
@@ -1543,51 +1556,8 @@ class WebSessionViewModel(
                 })();
             """.trimIndent()
 
-            "input" -> """
-                (function() {
-                    let retries = 0;
-                    const interval = setInterval(() => {
-                        retries++;
-                        const el = document.querySelector(
-                            '#prompt-textarea, ' +
-                            'textarea[data-testid="prompt-textarea"], ' +
-                            'div[contenteditable="true"].ProseMirror, ' +
-                            'div[contenteditable="true"], ' +
-                            '.ql-editor, ' +
-                            '[role="textbox"], ' +
-                            'textarea, ' +
-                            'input[type="text"]'
-                        );
-                        if (el) {
-                            clearInterval(interval);
-                            try {
-                                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                el.focus();
-                                ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(evtType => {
-                                    const evt = new MouseEvent(evtType, { bubbles: true, cancelable: true, view: window });
-                                    el.dispatchEvent(evt);
-                                });
-                                if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
-                                    const len = el.value.length;
-                                    el.setSelectionRange(len, len);
-                                } else if (el.isContentEditable) {
-                                    const range = document.createRange();
-                                    range.selectNodeContents(el);
-                                    range.collapse(false);
-                                    const sel = window.getSelection();
-                                    sel.removeAllRanges();
-                                    sel.addRange(range);
-                                }
-                            } catch(e) {
-                                console.error('ColAI: Input focus failed', e);
-                            }
-                        } else if (retries >= 35) {
-                            clearInterval(interval);
-                        }
-                    }, 400);
-                })();
-            """.trimIndent()
-
+            // "input" deliberately does nothing: keyboard only on Ahmed's own tap.
+            "input" -> return
             else -> return
         }
 
@@ -1644,24 +1614,66 @@ class WebSessionViewModel(
         }
     }
 
-    /** New isolated tab in one tap: auto name/colour, direct, start page. */
+    /**
+     * New isolated tab in one tap. The UI switches to a blank start page
+     * synchronously — before any DB/Gecko work — so Ahmed can never see
+     * the previous tab's page presented as the new tab. Fresh UUID =
+     * fresh contextId; no URL, state, or container is inherited.
+     */
     fun createTab() {
-        val service = _uiState.value.currentService ?: return
+        val state = _uiState.value
+        val service = state.currentService ?: state.allServices.firstOrNull() ?: return
+        val plan = newTabPlan(
+            existingNames = state.allTabs.map { it.accountName },
+            existingCount = state.allTabs.size
+        )
+        val newTab = Session(
+            id = java.util.UUID.randomUUID().toString(),
+            serviceId = service.id,
+            accountName = plan.name,
+            isDefault = false,
+            customColors = plan.colorHex,
+            routeKind = "DIRECT",
+            routeCountry = null,
+            createdAt = System.currentTimeMillis(),
+            lastAccessed = System.currentTimeMillis()
+        )
+        // Detach the previous tab's delegates; its pooled session and
+        // isolated data stay untouched in the background.
+        activeGeckoSession?.let { prior ->
+            prior.navigationDelegate = null
+            prior.progressDelegate = null
+            prior.historyDelegate = null
+            contentBlocker.detach(prior)
+            sessionPool.attachDeathWatcher(prior)
+        }
+        activeGeckoSession = null
+        activateJob?.cancel()
+        _uiState.update {
+            it.copy(
+                currentService = service,
+                currentSession = newTab,
+                geckoSession = null,
+                popupGeckoSession = null,
+                currentUrl = NEW_TAB_URL,
+                currentTitle = "",
+                canGoBack = false,
+                canGoForward = false,
+                isLoading = false,
+                progress = 0f,
+                isFirstPaintReady = true,
+                pageErrorAr = null,
+                routeBlocked = false,
+                routeBlockedReasonAr = null,
+                allTabs = listOf(newTab) + it.allTabs.filterNot { t -> t.id == newTab.id },
+                tabMeta = it.tabMeta + (newTab.id to TabMeta())
+            )
+        }
         initializeJob?.cancel()
         initializeJob = viewModelScope.launch(Dispatchers.IO) {
-            val existing = sessionDao.getAllSessionsList()
-            val newTab = Session(
-                id = java.util.UUID.randomUUID().toString(),
-                serviceId = service.id,
-                accountName = autoTabName(existing.map { it.accountName }),
-                isDefault = false,
-                customColors = TabPalette.colorForIndex(existing.size),
-                routeKind = "DIRECT",
-                routeCountry = null,
-                createdAt = System.currentTimeMillis()
-            )
             sessionDao.insertSession(newTab)
             refreshTabs()
+            // overrideUrl forces a blank load and skips state restore.
             activateSession(service, newTab, overrideUrl = NEW_TAB_URL)
         }
     }
@@ -1828,7 +1840,8 @@ class WebSessionViewModel(
             _uiState.update { it.copy(availableSessions = remaining) }
             refreshTabs()
             if (_uiState.value.currentSession?.id == session.id) {
-                remaining.firstOrNull()?.let { activateSession(service, it) }
+                val next = remaining.firstOrNull()
+                if (next != null) activateSession(service, next) else createTab()
             }
         }
     }
