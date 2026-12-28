@@ -1,6 +1,7 @@
 package me.gomaaintelligence.browser.feature.webview
 
 import android.content.Context
+import android.view.inputmethod.InputMethodManager
 import android.util.Log
 import android.view.View
 import androidx.compose.foundation.background
@@ -144,8 +145,10 @@ private fun createGeckoView(
     coverUntilFirstPaint: Boolean
 ): GeckoView {
     return GeckoView(context).apply {
+        // Focusable for hardware keys, but never grab touch focus on
+        // attach/switch: that resurrects the page input + keyboard.
         isFocusable = true
-        isFocusableInTouchMode = true
+        isFocusableInTouchMode = false
         setAutofillEnabled(true)
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
         // Preserve GeckoView.init()'s non-matching StateListDrawable so FrameLayout never draws
@@ -162,6 +165,8 @@ private fun createGeckoView(
 private fun safeAttachSession(view: GeckoView, session: GeckoSession) {
     try {
         if (view.session != session) {
+            view.clearFocus()
+            hideKeyboard(view)
             view.setSession(session)
             if (session.isOpen) {
                 session.setActive(true)
@@ -180,6 +185,8 @@ private fun safeAttachSession(view: GeckoView, session: GeckoSession) {
 private fun safeReleaseSession(view: GeckoView) {
     try {
         if (view.session != null) {
+            view.clearFocus()
+            hideKeyboard(view)
             view.releaseSession()
             Log.d(TAG, "Successfully released session from GeckoView")
         }
@@ -193,4 +200,15 @@ private fun safeReleaseSession(view: GeckoView) {
  */
 private class GeckoViewRef {
     var view: GeckoView? = null
+}
+
+/** Keyboard hides on every tab attach/release; only Ahmed's tap reopens it. */
+private fun hideKeyboard(view: View) {
+    try {
+        val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE)
+            as? InputMethodManager
+        imm?.hideSoftInputFromWindow(view.windowToken, 0)
+    } catch (e: Exception) {
+        Log.w(TAG, "Could not hide keyboard on session switch", e)
+    }
 }
