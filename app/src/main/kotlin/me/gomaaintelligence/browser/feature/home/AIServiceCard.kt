@@ -339,9 +339,3 @@ fun ServiceIcon(
     }
 }
 
-/**
- * Grid tile for الهويات matching [AIServiceCard]'s exact squircle geometry and typography
- * so it balances the 3-column Home grid as the final tile.
- */
-@Composable
-
