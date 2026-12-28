@@ -39,6 +39,16 @@ import me.gomaaintelligence.browser.core.model.RouteKind
 import me.gomaaintelligence.browser.core.engine.UserAgentGenerator
 import me.gomaaintelligence.browser.util.LinkDecision
 import me.gomaaintelligence.browser.util.LinkPolicy
+import me.gomaaintelligence.browser.core.engine.RouteGuardManager
+import me.gomaaintelligence.browser.feature.tabs.KEY_ADVANCED_ROUTING
+import me.gomaaintelligence.browser.feature.tabs.NEW_TAB_URL
+import me.gomaaintelligence.browser.feature.tabs.TabMeta
+import me.gomaaintelligence.browser.feature.tabs.TabPalette
+import me.gomaaintelligence.browser.feature.tabs.autoTabName
+import me.gomaaintelligence.browser.feature.tabs.sortTabsRecentFirst
+import me.gomaaintelligence.browser.feature.tabs.tabNavigationBlocked
+import me.gomaaintelligence.browser.feature.tabs.tabTitleKey
+import me.gomaaintelligence.browser.feature.tabs.tabUrlKey
 
 private const val TAG = "WebSessionViewModel"
 
@@ -188,22 +198,13 @@ internal object ServiceNavigationPolicy {
      * (e.g., `chatgpt.com` accidentally saved into Claude's container state).
      */
     internal fun isSessionStateValidForService(service: AIService, stateJson: String?): Boolean {
+        // Ahmed's browser (28 Dec 2026): a tab may open ANY site, so its
+        // saved history is valid whatever hosts it visited. Isolation is
+        // the tab's own contextId; the old cross-service rejection would
+        // silently drop a tab's place after restart for visiting another
+        // service's site in it.
         if (stateJson.isNullOrBlank()) return false
-        val urls = URL_REGEX.findAll(stateJson).map { it.value }.toList()
-        if (urls.isEmpty()) return false
-
-        val ownId = service.id.lowercase()
-        for (rawUrl in urls) {
-            val host = extractHost(rawUrl) ?: continue
-            if (isAllowedInContainer(service, rawUrl)) continue
-            val belongsToOtherCanonicalService = FOREIGN_SERVICE_MARKERS.any { (otherId, domains) ->
-                otherId != ownId && domains.any { d -> host == d || host.endsWith(".$d") }
-            }
-            if (belongsToOtherCanonicalService) {
-                return false
-            }
-        }
-        return true
+        return URL_REGEX.containsMatchIn(stateJson)
     }
 }
 
@@ -238,7 +239,13 @@ data class WebUiState(
     /** Non-web link waiting for Ahmed's explicit «افتح خارجيًا» tap. */
     val externalLinkPrompt: LinkDecision.AskExternal? = null,
     /** Arabic in-app page failure with retry; never an external browser. */
-    val pageErrorAr: String? = null
+    val pageErrorAr: String? = null,
+    /** All open tabs (every service), recent first, for the overview. */
+    val allTabs: List<Session> = emptyList(),
+    /** Last known page title/url per tab id, for overview cards. */
+    val tabMeta: Map<String, TabMeta> = emptyMap(),
+    /** Advanced per-tab routing UI; off by default (direct product). */
+    val advancedRoutingEnabled: Boolean = false
 )
 
 /**
@@ -358,10 +365,12 @@ class WebSessionViewModel(
                 if (url.isNullOrBlank()) return
                 if (LinkPolicy.isWebUrl(url)) {
                     sessionUrls[session.id] = url
+                    persistTabMeta(session.id, url = url)
                 }
                 if (target === activeGeckoSession) {
                     _uiState.update { it.copy(currentUrl = url) }
                     requestThemeProbe(session.id)
+            refreshTabs()
                 }
             }
 
@@ -383,6 +392,7 @@ class WebSessionViewModel(
                         // Routed identity whose exit is not proven yet must
                         // not leak through an in-page click either.
                         if (LinkPolicy.isWebUrl(uri) &&
+                            tabNavigationBlocked(session.routeKind, advancedRoutingEnabled()) &&
                             RouteController.navigationDecision(session) != NavigationDecision.ALLOW
                         ) {
                             if (target === activeGeckoSession) {
@@ -587,6 +597,9 @@ class WebSessionViewModel(
 
         geckoSession.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(target: GeckoSession, title: String?) {
+                if (!title.isNullOrBlank()) {
+                    persistTabMeta(session.id, title = title)
+                }
                 if (target === activeGeckoSession) {
                     _uiState.update { it.copy(currentTitle = title.orEmpty()) }
                 }
@@ -667,7 +680,7 @@ class WebSessionViewModel(
                         progress = 1.0f,
                         isFirstPaintReady = if (success) true else it.isFirstPaintReady,
                         pageErrorAr = if (success) null else
-                            "الصفحة لم تفتح داخل الهوية. تحقق من الاتصال أو دولة الخروج ثم أعد المحاولة."
+                            "الصفحة لم تفتح داخل التاب. تحقق من الاتصال ثم أعد المحاولة."
                     )
                 }
                 requestThemeProbe(session.id)
@@ -758,6 +771,10 @@ class WebSessionViewModel(
     }
 
     init {
+        val advanced = advancedRoutingEnabled()
+        RouteGuardManager.setDirectMode(!advanced)
+        _uiState.update { it.copy(advancedRoutingEnabled = advanced) }
+        refreshTabs()
         loadServicesAndSessions()
         GeckoPromptDelegateRegistry.onFilesConsumedListener = {
             _uiState.update { it.copy(hasPendingSharedFiles = false, pendingSharedFileCount = 0) }
@@ -975,9 +992,10 @@ class WebSessionViewModel(
             activeGeckoSession = geckoSession
             sessionPool.setActiveSession(session.id)
 
-            val recordedUrl = sessionUrls[session.id]?.takeIf { url ->
-                LinkPolicy.isWebUrl(url)
-            }
+            val recordedUrl = (sessionUrls[session.id]
+                ?: EncryptedStorage.getInstance(getApplication())
+                    .getString(tabUrlKey(session.id)))
+                ?.takeIf { url -> LinkPolicy.isWebUrl(url) }
             if (sessionUrls[session.id] != null && recordedUrl == null) {
                 sessionUrls.remove(session.id)
             }
@@ -1123,7 +1141,36 @@ class WebSessionViewModel(
      */
     private var routeWaitJob: kotlinx.coroutines.Job? = null
 
+    /** Advanced routing setting; off = direct product, never gated. */
+    fun advancedRoutingEnabled(): Boolean =
+        EncryptedStorage.getInstance(getApplication())
+            .getBoolean(KEY_ADVANCED_ROUTING, false)
+
+    fun setAdvancedRoutingEnabled(enabled: Boolean) {
+        EncryptedStorage.getInstance(getApplication())
+            .putBoolean(KEY_ADVANCED_ROUTING, enabled)
+        RouteGuardManager.setDirectMode(!enabled)
+        _uiState.update {
+            it.copy(
+                advancedRoutingEnabled = enabled,
+                routeBlocked = if (enabled) it.routeBlocked else false,
+                routeBlockedReasonAr = if (enabled) it.routeBlockedReasonAr else null
+            )
+        }
+        if (enabled) {
+            _uiState.value.currentSession?.let { RouteController.prepareIdentity(it) }
+        }
+    }
+
     private fun navigateWhenAllowed(session: Session, action: () -> Unit) {
+        // Direct tabs are never blocked: Ahmed runs his own external VPN.
+        // Only an explicitly routed tab with advanced routing on waits
+        // for the fail-closed route proof.
+        if (!tabNavigationBlocked(session.routeKind, advancedRoutingEnabled())) {
+            _uiState.update { it.copy(routeBlocked = false, routeBlockedReasonAr = null) }
+            action()
+            return
+        }
         RouteController.prepareIdentity(session)
         if (RouteController.navigationDecision(session) == NavigationDecision.ALLOW) {
             _uiState.update { it.copy(routeBlocked = false, routeBlockedReasonAr = null) }
@@ -1553,6 +1600,157 @@ class WebSessionViewModel(
         }
     }
 
+
+    // -----------------------------------------------------------------
+    // Chrome-like tabs (Ahmed, 28 Dec 2026): a tab is a Session with its
+    // own contextId. Switching reuses the pooled GeckoSession, so place,
+    // typed text and login survive; after restart the saved Gecko state
+    // restores the tab. Closing archives (data survives, reopenable from
+    // الهويات); permanent delete is explicit.
+    // -----------------------------------------------------------------
+
+    private fun persistTabMeta(sessionId: String, title: String? = null, url: String? = null) {
+        val storage = EncryptedStorage.getInstance(getApplication())
+        if (!title.isNullOrBlank()) storage.putString(tabTitleKey(sessionId), title)
+        if (!url.isNullOrBlank()) storage.putString(tabUrlKey(sessionId), url)
+        _uiState.update { state ->
+            val old = state.tabMeta[sessionId] ?: TabMeta()
+            state.copy(
+                tabMeta = state.tabMeta + (sessionId to old.copy(
+                    title = title?.takeIf { it.isNotBlank() } ?: old.title,
+                    url = url?.takeIf { it.isNotBlank() } ?: old.url
+                ))
+            )
+        }
+    }
+
+    /** Reloads the overview list: every open tab, recent first. */
+    fun refreshTabs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val storage = EncryptedStorage.getInstance(getApplication())
+            val tabs = sortTabsRecentFirst(
+                sessionDao.getAllSessionsList().filter { !it.isArchived },
+                lastAccessed = { it.lastAccessed },
+                createdAt = { it.createdAt }
+            )
+            val meta = tabs.associate { tab ->
+                tab.id to TabMeta(
+                    title = storage.getString(tabTitleKey(tab.id)).orEmpty(),
+                    url = sessionUrls[tab.id]
+                        ?: storage.getString(tabUrlKey(tab.id)).orEmpty()
+                )
+            }
+            _uiState.update { it.copy(allTabs = tabs, tabMeta = meta) }
+        }
+    }
+
+    /** New isolated tab in one tap: auto name/colour, direct, start page. */
+    fun createTab() {
+        val service = _uiState.value.currentService ?: return
+        initializeJob?.cancel()
+        initializeJob = viewModelScope.launch(Dispatchers.IO) {
+            val existing = sessionDao.getAllSessionsList()
+            val newTab = Session(
+                id = java.util.UUID.randomUUID().toString(),
+                serviceId = service.id,
+                accountName = autoTabName(existing.map { it.accountName }),
+                isDefault = false,
+                customColors = TabPalette.colorForIndex(existing.size),
+                routeKind = "DIRECT",
+                routeCountry = null,
+                createdAt = System.currentTimeMillis()
+            )
+            sessionDao.insertSession(newTab)
+            refreshTabs()
+            activateSession(service, newTab, overrideUrl = NEW_TAB_URL)
+        }
+    }
+
+    /** Instant switch to any tab, whatever service it was born under. */
+    fun switchTab(tab: Session) {
+        if (tab.id == _uiState.value.currentSession?.id) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val service = serviceDao.getServiceByIdSync(tab.serviceId)
+                ?: _uiState.value.allServices.find { it.id == tab.serviceId }
+                ?: return@launch
+            activateSession(service, tab)
+        }
+    }
+
+    /**
+     * Close = archive + close its Gecko session. The isolated account
+     * data survives (Chrome closing a tab does not log you out); the tab
+     * can be reopened from الهويات. Closing the last tab opens a fresh
+     * one, like Chrome.
+     */
+    fun closeTab(tab: Session) {
+        viewModelScope.launch(Dispatchers.Main) {
+            sessionPool.closeSession(tab.id)
+            themePorts.remove(tab.id)?.let { runCatching { it.disconnect() } }
+            val remaining = withContext(Dispatchers.IO) {
+                sessionDao.setArchived(tab.id, true)
+                sortTabsRecentFirst(
+                    sessionDao.getAllSessionsList().filter { !it.isArchived },
+                    lastAccessed = { it.lastAccessed },
+                    createdAt = { it.createdAt }
+                )
+            }
+            _uiState.update { it.copy(allTabs = remaining) }
+            if (_uiState.value.currentSession?.id == tab.id) {
+                val next = remaining.firstOrNull()
+                if (next != null) {
+                    switchTab(next)
+                } else {
+                    createTab()
+                }
+            }
+        }
+    }
+
+    fun renameTab(tab: Session, name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = tab.copy(accountName = name.trim())
+            sessionDao.updateSession(updated)
+            _uiState.update { state ->
+                state.copy(
+                    currentSession = if (state.currentSession?.id == tab.id) updated
+                    else state.currentSession,
+                    allTabs = state.allTabs.map { if (it.id == tab.id) updated else it },
+                    availableSessions = state.availableSessions.map {
+                        if (it.id == tab.id) updated else it
+                    }
+                )
+            }
+        }
+    }
+
+    fun recolorTab(tab: Session, colorHex: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val symbol = me.gomaaintelligence.browser.feature.identities
+                .IdentityAppearance.fromSession(tab).avatarSymbol
+            val encoded = if (symbol.isNullOrBlank()) colorHex else "$colorHex|$symbol"
+            val updated = tab.copy(customColors = encoded)
+            sessionDao.updateSession(updated)
+            _uiState.update { state ->
+                state.copy(
+                    currentSession = if (state.currentSession?.id == tab.id) updated
+                    else state.currentSession,
+                    allTabs = state.allTabs.map { if (it.id == tab.id) updated else it }
+                )
+            }
+        }
+    }
+
+    /** Home button: start page inside the same tab/container. */
+    fun goHome() {
+        val session = _uiState.value.currentSession ?: return
+        navigateWhenAllowed(session) {
+            activeGeckoSession?.loadUri(NEW_TAB_URL)
+            _uiState.update { it.copy(currentUrl = NEW_TAB_URL, pageErrorAr = null) }
+        }
+    }
+
     fun createSession(accountName: String) {
         val service = _uiState.value.currentService ?: return
         initializeJob?.cancel()
@@ -1628,6 +1826,7 @@ class WebSessionViewModel(
                 sessionDao.getSessionsForServiceList(service.id)
             }
             _uiState.update { it.copy(availableSessions = remaining) }
+            refreshTabs()
             if (_uiState.value.currentSession?.id == session.id) {
                 remaining.firstOrNull()?.let { activateSession(service, it) }
             }
