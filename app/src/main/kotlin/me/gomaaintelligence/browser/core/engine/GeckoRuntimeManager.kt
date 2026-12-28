@@ -28,8 +28,6 @@ object GeckoRuntimeManager {
     private var runtime: GeckoRuntime? = null
 
     @Volatile
-
-    @Volatile
     private var shieldExtension: WebExtension? = null
 
 
