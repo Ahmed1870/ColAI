@@ -71,13 +71,11 @@ object RouteGate {
         pushedEpoch: Long?
     ): NavigationDecision {
         if (route.kind == RouteKind.DIRECT) {
-            // Even intended-direct traffic passes the local router by name,
-            // so it needs the same guard/binding proof as any other route.
-            return if (guardReady && tabBoundToIdentity && pushedEpoch == route.epoch) {
-                NavigationDecision.ALLOW
-            } else {
-                NavigationDecision.BLOCK
-            }
+            // Direct is Ahmed's chosen exit for this identity, not a proxy
+            // fallback: gating it on the extension made every site refuse
+            // to open whenever the guard was slow. When the guard is up it
+            // still routes direct traffic through the local router by name.
+            return NavigationDecision.ALLOW
         }
         return if (guardReady && tabBoundToIdentity && pushedEpoch == route.epoch) {
             NavigationDecision.ALLOW
