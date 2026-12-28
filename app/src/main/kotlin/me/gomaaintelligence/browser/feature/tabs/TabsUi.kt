@@ -264,11 +264,13 @@ fun TabBottomBar(
 }
 
 /**
- * Tabs overview: recent-first cards (page title/host, tab name, colour),
- * tap to switch instantly, swipe or ✕ to close, long-press to rename /
- * recolour / delete permanently. Closing archives the tab and closes its
- * Gecko session — its isolated account data survives and can be reopened
- * from الهويات; permanent delete is the explicit long-press action.
+ * Tabs overview, Chrome-clean (Ahmed, 28 Dec 2026): simple top bar,
+ * uniform recent-first cards, no repeated labels, no raw URLs, no
+ * long explanation. Tap switches instantly, swipe or ✕ closes,
+ * long-press renames / recolours / deletes permanently. Closing
+ * archives the tab and closes its Gecko session — its isolated
+ * account data survives; permanent delete is the long-press action.
+ * Advanced routing is one compact row at the very bottom.
  */
 @Composable
 fun TabsOverview(
@@ -298,16 +300,22 @@ fun TabsOverview(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "التابات (${tabs.size})",
+                        text = "التابات",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = tabs.size.toString(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = onNewTab, modifier = Modifier.size(48.dp)) {
@@ -317,49 +325,50 @@ fun TabsOverview(
                         Icon(Icons.Filled.Close, contentDescription = "إغلاق نظرة التابات")
                     }
                 }
-                Text(
-                    text = "كل تاب معزول تمامًا: حساباته وكوكيزه لا تختلط بغيره. " +
-                        "اضغط للتنقل فورًا، اسحب أو اضغط ✕ للإغلاق، واضغط مطولًا للتعديل.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
 
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    items(tabs, key = { it.id }) { tab ->
-                        TabCard(
-                            tab = tab,
-                            meta = tabMeta[tab.id] ?: TabMeta(),
-                            isActive = tab.id == activeTabId,
-                            onSelect = { onSelectTab(tab) },
-                            onClose = { onCloseTab(tab) },
-                            onLongPress = { tabForEdit = tab }
+                if (tabs.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "لا تابات مفتوحة",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(tabs, key = { it.id }) { tab ->
+                            TabCard(
+                                tab = tab,
+                                meta = tabMeta[tab.id] ?: TabMeta(),
+                                isActive = tab.id == activeTabId,
+                                onSelect = { onSelectTab(tab) },
+                                onClose = { onCloseTab(tab) },
+                                onLongPress = { tabForEdit = tab }
+                            )
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "متقدم: توجيه ودولة لكل تاب",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "مطفي افتراضيًا — المتصفح مباشر وVPN الخارجي هو المخرج.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "متقدم: توجيه ودولة لكل تاب",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
                     Switch(
                         checked = advancedRoutingEnabled,
                         onCheckedChange = onAdvancedRoutingChange
@@ -405,17 +414,24 @@ private fun TabCard(
     val density = LocalDensity.current
     val closeThresholdPx = with(density) { 110.dp.toPx() }
     var offsetX by remember(tab.id) { mutableFloatStateOf(0f) }
+    val title = meta.displayTitle(tab.accountName)
+    val host = meta.host
 
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = if (isActive) 4.dp else 1.dp,
+        tonalElevation = if (isActive) 3.dp else 1.dp,
         modifier = Modifier
             .fillMaxWidth()
+            .height(168.dp)
             .offset { IntOffset(offsetX.roundToInt(), 0) }
             .then(
                 if (isActive) {
-                    Modifier.border(2.dp, color, RoundedCornerShape(16.dp))
+                    Modifier.border(
+                        2.dp,
+                        MaterialTheme.colorScheme.primary,
+                        RoundedCornerShape(16.dp)
+                    )
                 } else Modifier
             )
             .pointerInput(tab.id) {
@@ -438,87 +454,78 @@ private fun TabCard(
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 contentDescription =
-                    "تاب ${tab.accountName}: ${meta.displayTitle(tab.accountName)}" +
-                        if (isActive) "، الحالي" else ""
+                    "تاب $title" + if (isActive) "، الحالي" else ""
             }
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 2.dp, top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(color),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = appearance.avatarSymbol
-                            ?: avatarLetter(meta.host.ifBlank { tab.accountName }),
+                            ?: avatarLetter(host.ifBlank { tab.accountName }),
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
                 Spacer(Modifier.size(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = tab.accountName,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isActive) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
                     )
-                    if (meta.host.isNotBlank()) {
-                        Text(
-                            text = meta.host,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Spacer(Modifier.size(2.dp))
                 }
                 IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
                     Icon(
                         Icons.Filled.Close,
-                        contentDescription = "إغلاق تاب ${tab.accountName}",
-                        modifier = Modifier.size(20.dp)
+                        contentDescription = "إغلاق تاب $title",
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            // Page preview area: title on the tab colour wash. A real
-            // thumbnail needs a Gecko capture API that does not exist
-            // per-session; title+host+colour is the honest card.
+            // Preview wash: host only, never a raw URL or repeated text.
+            // A real thumbnail needs a per-session Gecko capture API
+            // that does not exist; colour + host is the honest card.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(84.dp)
+                    .weight(1f)
+                    .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(color.copy(alpha = 0.16f))
-                    .padding(10.dp)
+                    .padding(10.dp),
+                contentAlignment = Alignment.BottomStart
             ) {
-                Text(
-                    text = meta.displayTitle(tab.accountName),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isActive) "الحالي" else "معزول",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isActive) color
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = onLongPress) {
-                    Text("تعديل")
+                if (host.isNotBlank() && host != title) {
+                    Text(
+                        text = host,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -629,11 +636,10 @@ private fun ColorDot(hex: String, onClick: () -> Unit) {
  */
 @Composable
 fun NewTabPage(
-    tabName: String,
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var query by remember(tabName) { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
     val shortcuts = listOf(
         "جوجل" to GOOGLE_URL,
@@ -641,7 +647,9 @@ fun NewTabPage(
         "Claude" to "https://claude.ai/",
         "Gemini" to "https://gemini.google.com/",
         "يوتيوب" to "https://www.youtube.com/",
-        "فيسبوك" to "https://www.facebook.com/"
+        "فيسبوك" to "https://www.facebook.com/",
+        "Proton Mail" to "https://mail.proton.me/",
+        "Muse AI" to "https://muse.ai/"
     )
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Surface(
@@ -661,11 +669,6 @@ fun NewTabPage(
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "$tabName — معزول تمامًا عن بقية التابات",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(28.dp))
                 OutlinedTextField(
