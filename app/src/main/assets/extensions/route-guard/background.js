@@ -119,9 +119,16 @@ function createRouter(config) {
           return { ok: false, error: 'bad-route' };
         }
         const current = identityRoutes.get(identityId);
+        if (current && epoch === current.epoch &&
+            current.username === username && current.routeId === routeId) {
+          // Idempotent re-push (app re-prepares every navigation and after
+          // a port reconnect the app cleared its ack map): re-ack instead
+          // of deadlocking the gate on a stale-epoch refusal.
+          return { ok: true, identityId, epoch, idempotent: true };
+        }
         if (current && epoch <= current.epoch) {
           stats.staleIgnored += 1;
-          return { ok: false, error: 'stale-epoch', currentEpoch: current.epoch };
+          return { ok: false, error: 'stale-epoch', identityId, epoch, currentEpoch: current.epoch };
         }
         identityRoutes.set(identityId, { routeId, epoch, username, password: password || null });
         return { ok: true, identityId, epoch };
@@ -248,6 +255,18 @@ function initInBrowser(browserApi) {
     nativePort.onMessage.addListener((msg) => {
       const reply = router.applyNativeMessage(msg);
       postNative({ type: 'ack', inReplyTo: msg && msg.type, reply });
+      if (msg && msg.type === 'hello') {
+        // App (re)started with an empty binding map while this background
+        // page may have survived: re-report every known tab binding, or
+        // the navigation gate waits forever for a tabBound that already
+        // happened in a previous app process.
+        const snap = router.applyNativeMessage({ type: 'snapshot' });
+        (snap.tabs || []).forEach((t) =>
+          postNative({ type: 'tabBound', tabId: t.tabId, identityId: t.identityId }));
+        if (browserApi.tabs && browserApi.tabs.query) {
+          browserApi.tabs.query({}).then((tabs) => tabs.forEach(onTab)).catch(() => {});
+        }
+      }
     });
     nativePort.onDisconnect.addListener(() => {
       nativePort = null;
@@ -277,7 +296,15 @@ function initInBrowser(browserApi) {
   if (browserApi.tabs) {
     const onTab = (tab) => {
       const bound = router.learnTab(tab);
-      if (bound) postNative({ type: 'tabBound', tabId: bound.tabId, identityId: bound.identityId });
+      // Always report, even when unchanged: the app may have restarted
+      // and lost its binding map while this page kept it.
+      if (bound) {
+        postNative({ type: 'tabBound', tabId: bound.tabId, identityId: bound.identityId });
+      } else if (tab && Number.isInteger(tab.id)) {
+        const snap = router.applyNativeMessage({ type: 'snapshot' });
+        const known = (snap.tabs || []).find((t) => t.tabId === tab.id);
+        if (known) postNative({ type: 'tabBound', tabId: known.tabId, identityId: known.identityId });
+      }
     };
     if (browserApi.tabs.onCreated) browserApi.tabs.onCreated.addListener(onTab);
     if (browserApi.tabs.onUpdated) {
@@ -287,7 +314,12 @@ function initInBrowser(browserApi) {
       browserApi.tabs.onRemoved.addListener((tabId) => router.forgetTab(tabId));
     }
     if (browserApi.tabs.query) {
-      browserApi.tabs.query({}).then((tabs) => tabs.forEach(onTab)).catch(() => {});
+      const queryTabs = () =>
+        browserApi.tabs.query({}).then((tabs) => tabs.forEach(onTab)).catch(() => {});
+      queryTabs();
+      // Tabs created before this background page finished starting may
+      // miss onCreated; re-query so binding cannot silently never happen.
+      setInterval(queryTabs, 2000);
     }
   }
 
