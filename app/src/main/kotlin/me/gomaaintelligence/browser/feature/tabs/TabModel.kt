@@ -15,8 +15,29 @@ package me.gomaaintelligence.browser.feature.tabs
 /** EncryptedStorage key: advanced per-tab country routing UI. Default off. */
 const val KEY_ADVANCED_ROUTING = "advanced_routing_enabled"
 
-/** Where a brand-new tab and the home button land. */
-const val NEW_TAB_URL = "https://www.google.com/"
+/**
+ * A brand-new tab is genuinely blank. The native start page (Google search
+ * + shortcuts) renders over about:blank; it never inherits the current
+ * tab's URL, service root, Gecko state, or container.
+ */
+const val NEW_TAB_URL = "about:blank"
+const val GOOGLE_URL = "https://www.google.com/"
+
+fun isNewTabUrl(url: String?): Boolean =
+    url.isNullOrBlank() || url.equals(NEW_TAB_URL, ignoreCase = true)
+
+/** Address-bar label: readable host only, never a clipped full URL. */
+fun displayAddress(url: String?): String =
+    if (isNewTabUrl(url)) "" else hostOf(url).ifBlank { url.orEmpty() }
+
+/** Pure plan for a fresh tab: new name/colour and a blank start, always. */
+data class NewTabPlan(val name: String, val colorHex: String, val url: String = NEW_TAB_URL)
+
+fun newTabPlan(existingNames: Collection<String>, existingCount: Int): NewTabPlan =
+    NewTabPlan(
+        name = autoTabName(existingNames),
+        colorHex = TabPalette.colorForIndex(existingCount)
+    )
 
 /** Persisted per-tab page meta keys (EncryptedStorage, no schema change). */
 fun tabTitleKey(sessionId: String): String = "tab_title_$sessionId"
