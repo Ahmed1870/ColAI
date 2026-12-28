@@ -48,6 +48,8 @@ import me.gomaaintelligence.browser.feature.tabs.newTabPlan
 import me.gomaaintelligence.browser.feature.tabs.TabMeta
 import me.gomaaintelligence.browser.feature.tabs.TabPalette
 import me.gomaaintelligence.browser.feature.tabs.autoTabName
+import me.gomaaintelligence.browser.feature.tabs.blankTabName
+import me.gomaaintelligence.browser.feature.tabs.serviceTabName
 import me.gomaaintelligence.browser.feature.tabs.sortTabsRecentFirst
 import me.gomaaintelligence.browser.feature.tabs.tabNavigationBlocked
 import me.gomaaintelligence.browser.feature.tabs.tabTitleKey
@@ -1623,8 +1625,16 @@ class WebSessionViewModel(
     fun createTab() {
         val state = _uiState.value
         val service = state.currentService ?: state.allServices.firstOrNull() ?: return
-        openFreshTab(service, NEW_TAB_URL)
+        createBlankTab(service)
     }
+
+    /** Blank isolated tab born under [service]; returns the new tab id. */
+    fun createBlankTab(
+        service: me.gomaaintelligence.browser.core.model.AIService
+    ): String = openFreshTab(
+        service, NEW_TAB_URL,
+        blankTabName(_uiState.value.allTabs.map { it.accountName })
+    )
 
     /**
      * Home icon tap (Ahmed, 28 Dec 2026): every tap opens the service
@@ -1635,11 +1645,15 @@ class WebSessionViewModel(
      */
     fun openServiceInNewTab(
         service: me.gomaaintelligence.browser.core.model.AIService
-    ): String = openFreshTab(service, service.url)
+    ): String = openFreshTab(
+        service, service.url,
+        serviceTabName(service.name, _uiState.value.allTabs.map { it.accountName })
+    )
 
     private fun openFreshTab(
         service: me.gomaaintelligence.browser.core.model.AIService,
-        startUrl: String
+        startUrl: String,
+        tabName: String
     ): String {
         val state = _uiState.value
         val plan = newTabPlan(
@@ -1649,7 +1663,7 @@ class WebSessionViewModel(
         val newTab = Session(
             id = java.util.UUID.randomUUID().toString(),
             serviceId = service.id,
-            accountName = plan.name,
+            accountName = tabName,
             isDefault = false,
             customColors = plan.colorHex,
             routeKind = "DIRECT",
@@ -1774,14 +1788,9 @@ class WebSessionViewModel(
         }
     }
 
-    /** Home button: start page inside the same tab/container. */
-    fun goHome() {
-        val session = _uiState.value.currentSession ?: return
-        navigateWhenAllowed(session) {
-            activeGeckoSession?.loadUri(NEW_TAB_URL)
-            _uiState.update { it.copy(currentUrl = NEW_TAB_URL, pageErrorAr = null) }
-        }
-    }
+    // No goHome() here on purpose: the bottom-bar home button returns
+    // to the icons home screen (MainActivity), never loads a start
+    // page inside the current tab (Ahmed, 28 Dec 2026).
 
     fun createSession(accountName: String) {
         val service = _uiState.value.currentService ?: return
