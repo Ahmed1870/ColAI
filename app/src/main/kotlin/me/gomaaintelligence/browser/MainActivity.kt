@@ -615,6 +615,9 @@ class MainActivity : FragmentActivity() {
                         }
 
                         is AppScreen.Home -> {
+                          BackHandler(enabled = showTabsOverview) {
+                              showTabsOverview = false
+                          }
                           Box(Modifier.fillMaxSize()) {
                             HomeScreen(
                                 viewModel = homeViewModel,
@@ -651,15 +654,9 @@ class MainActivity : FragmentActivity() {
                             )
                             Button(
                                 onClick = {
-                                    val recent = webUiState.allTabs.firstOrNull()
-                                    if (recent != null) {
-                                        webSessionViewModel.switchTab(recent)
-                                        currentScreen = AppScreen.Web(
-                                            recent.serviceId, recent.id
-                                        )
-                                    } else {
-                                        currentScreen = AppScreen.Identities
-                                    }
+                                    // Overview over home itself; selecting a
+                                    // tab is what enters it.
+                                    webSessionViewModel.refreshTabs()
                                     showTabsOverview = true
                                 },
                                 modifier = Modifier
@@ -667,6 +664,53 @@ class MainActivity : FragmentActivity() {
                                     .navigationBarsPadding()
                                     .padding(start = 16.dp, bottom = 104.dp)
                             ) { Text("التابات (${webUiState.allTabs.size})") }
+                            if (showTabsOverview) {
+                                TabsOverview(
+                                    tabs = webUiState.allTabs,
+                                    activeTabId = webUiState.currentSession?.id,
+                                    tabMeta = webUiState.tabMeta,
+                                    advancedRoutingEnabled =
+                                        webUiState.advancedRoutingEnabled,
+                                    onAdvancedRoutingChange =
+                                        webSessionViewModel::setAdvancedRoutingEnabled,
+                                    onSelectTab = { tab ->
+                                        showTabsOverview = false
+                                        if (storage.isSessionPinLocked(tab.id) &&
+                                            tab.id != webUiState.currentSession?.id
+                                        ) {
+                                            val svc = allServices.find {
+                                                it.id == tab.serviceId
+                                            }
+                                            if (svc != null) {
+                                                pendingSessionToUnlock = Pair(svc, tab)
+                                            }
+                                        } else {
+                                            webSessionViewModel.switchTab(tab)
+                                            currentScreen = AppScreen.Web(
+                                                tab.serviceId, tab.id
+                                            )
+                                        }
+                                    },
+                                    onCloseTab = webSessionViewModel::closeTab,
+                                    onNewTab = {
+                                        showTabsOverview = false
+                                        val service = allServices.firstOrNull()
+                                        if (service != null) {
+                                            val newTabId = webSessionViewModel
+                                                .createBlankTab(service)
+                                            currentScreen = AppScreen.Web(
+                                                service.id, newTabId
+                                            )
+                                        }
+                                    },
+                                    onRenameTab = webSessionViewModel::renameTab,
+                                    onRecolorTab = webSessionViewModel::recolorTab,
+                                    onDeleteTabPermanently =
+                                        webSessionViewModel::deleteSession,
+                                    onDismiss = { showTabsOverview = false },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                           }
                         }
 
@@ -874,7 +918,11 @@ class MainActivity : FragmentActivity() {
                                 modifier = Modifier.fillMaxSize(),
                                 containerColor = webBottomBg,
                                 bottomBar = {
-                                    if (webUiState.popupGeckoSession == null) {
+                                    // Tabs overview is full-screen like Chrome:
+                                    // no bottom bar duplicated under it.
+                                    if (webUiState.popupGeckoSession == null &&
+                                        !showTabsOverview
+                                    ) {
                                       Column {
                                         if (webUiState.isLoading &&
                                             webUiState.progress in 0.01f..0.99f
@@ -930,7 +978,14 @@ class MainActivity : FragmentActivity() {
                                                     webSessionViewModel.reload()
                                                 }
                                             },
-                                            onHome = webSessionViewModel::goHome,
+                                            // Home = the icons home screen, from any
+                                            // tab, tabs/sessions untouched; back to
+                                            // a tab via the tabs button (Ahmed,
+                                            // 28 Dec 2026).
+                                            onHome = {
+                                                showTabsOverview = false
+                                                currentScreen = AppScreen.Home
+                                            },
                                             onNavigate = webSessionViewModel::loadUrl,
                                             onOpenTabs = {
                                                 webSessionViewModel.refreshTabs()
@@ -1022,8 +1077,6 @@ class MainActivity : FragmentActivity() {
 
                                     if (showNewTabPage) {
                                         NewTabPage(
-                                            tabName = webUiState.currentSession?.accountName
-                                                ?: "تاب جديد",
                                             onNavigate = webSessionViewModel::loadUrl,
                                             modifier = Modifier.fillMaxSize()
                                         )
