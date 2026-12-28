@@ -1518,7 +1518,6 @@ class WebSessionViewModel(
             sessionPool.closeSession(session.id)
             sessionPool.clearContainerStorage(effectiveContextId)
             val remaining = withContext(Dispatchers.IO) {
-                storage.unmarkSessionUsingSharedContainer(session.id)
                 storage.clearSessionState(session.id)
                 storage.setSessionPin(session.id, null)
                 sessionDao.deleteSession(session)
